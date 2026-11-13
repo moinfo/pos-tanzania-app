@@ -45,7 +45,7 @@ class ClientsConfig {
   // ============================================
   // Only used if FLAVOR is not set (legacy builds)
   // Set this to the client ID you want to build for in PRODUCTION
-  static const String PRODUCTION_CLIENT_ID = 'come_and_save';
+  static const String PRODUCTION_CLIENT_ID = 'mopos';
 
   // ============================================
   // NETWORK CONFIGURATION
