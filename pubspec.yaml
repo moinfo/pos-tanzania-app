@@ -56,6 +56,9 @@ dependencies:
   pdf: ^3.10.7
   printing: ^5.12.0
 
+  # Excel (.xlsx) generation for report exports
+  excel: ^4.0.6
+
   # Charts (customer portal dashboard)
   fl_chart: ^0.69.0
 

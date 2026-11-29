@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../models/report.dart';
 import '../../models/stock_location.dart';
 import '../../services/api_service.dart';
+import '../../services/report_export_service.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../utils/constants.dart';
@@ -378,6 +379,15 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
                   : _isMonthlyReport(widget.reportType)
                       ? 'Select Month'
                       : 'Select Date Range',
+            ),
+          // Export -- only once there is something to export; hidden rather
+          // than disabled while loading/empty/errored, same reasoning as the
+          // date picker being omitted entirely for dateless report types.
+          if (_reportData != null || _graphicalData != null)
+            IconButton(
+              icon: const Icon(Icons.ios_share),
+              onPressed: _showExportSheet,
+              tooltip: 'Export',
             ),
           // Refresh
           IconButton(
@@ -977,6 +987,132 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         return Formatters.formatDate(value.toString());
       default:
         return value.toString();
+    }
+  }
+
+  /// A graphical report has no table of its own (chart_data.labels/datasets
+  /// instead of columns/rows) -- turning it into the same column/key shape
+  /// a table report already has means ReportExportService only needs to
+  /// know about one export path, not two.
+  (List<ReportColumn>, List<Map<String, dynamic>>, Map<String, dynamic>)
+      _graphicalAsTable() {
+    final chart = _graphicalData!.chartData;
+    final columns = <ReportColumn>[
+      ReportColumn(key: 'period', label: 'Period', type: 'string'),
+      for (final ds in chart.datasets) ReportColumn(key: ds.label, label: ds.label, type: 'currency'),
+    ];
+    final rows = <Map<String, dynamic>>[
+      for (var i = 0; i < chart.labels.length; i++)
+        {
+          'period': chart.labels[i],
+          for (final ds in chart.datasets) ds.label: i < ds.data.length ? ds.data[i] : 0,
+        },
+    ];
+    final totals = <String, dynamic>{
+      for (final ds in chart.datasets) ds.label: ds.data.fold<double>(0, (a, b) => a + b),
+    };
+    return (columns, rows, totals);
+  }
+
+  /// Same date-range wording as _buildDateRangeHeader(), as a plain string
+  /// for the export's subtitle rather than a Text widget.
+  String _exportSubtitle() {
+    if (_isDateless(widget.reportType)) return 'Current stock';
+    if (_isYearlyReport(widget.reportType)) return 'Year ${_startDate.year}';
+    if (_isMonthlyReport(widget.reportType)) return DateFormat('MMMM yyyy').format(_startDate);
+    return _startDate == _endDate
+        ? DateFormat('MMMM dd, yyyy').format(_startDate)
+        : '${DateFormat('MMM dd, yyyy').format(_startDate)} - ${DateFormat('MMM dd, yyyy').format(_endDate)}';
+  }
+
+  void _showExportSheet() {
+    final isDark = context.read<ThemeProvider>().isDarkMode;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: isDark ? Colors.grey[700] : Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.error),
+              title: const Text('Export as PDF'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _exportReport(asPdf: true);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.grid_on, color: AppColors.success),
+              title: const Text('Export as Excel'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _exportReport(asPdf: false);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportReport({required bool asPdf}) async {
+    final messenger = ScaffoldMessenger.of(context);
+
+    List<ReportColumn> columns;
+    List<Map<String, dynamic>> rows;
+    Map<String, dynamic>? totals;
+    if (_reportData != null) {
+      columns = _reportData!.columns;
+      rows = _reportData!.rows;
+      totals = _reportData!.totals;
+    } else if (_graphicalData != null) {
+      final (c, r, t) = _graphicalAsTable();
+      columns = c;
+      rows = r;
+      totals = t;
+    } else {
+      return;
+    }
+
+    try {
+      if (asPdf) {
+        await ReportExportService.sharePdf(
+          title: widget.reportType.displayName,
+          subtitle: _exportSubtitle(),
+          columns: columns,
+          rows: rows,
+          totals: totals,
+        );
+      } else {
+        await ReportExportService.shareExcel(
+          title: widget.reportType.displayName,
+          columns: columns,
+          rows: rows,
+          totals: totals,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not export report: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
