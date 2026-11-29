@@ -426,6 +426,28 @@ class ItemLocationPriceFormData {
   }
 }
 
+/// One level of a chain of new child items registered together with a new
+/// parent (web's "+ Add another level" rows). Each spec is the next level
+/// down from the one above it -- its cost is that item's cost divided by
+/// its own receivingQuantity (computed server-side, never trusted from here).
+class NewChildSpec {
+  final String name;
+  final double receivingQuantity;
+  final double unitPrice;
+
+  NewChildSpec({
+    required this.name,
+    required this.receivingQuantity,
+    required this.unitPrice,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'receiving_quantity': receivingQuantity,
+        'unit_price': unitPrice,
+      };
+}
+
 class ItemFormData {
   final String name;
   final String category;
@@ -461,6 +483,19 @@ class ItemFormData {
   final Map<int, ItemLocationPriceFormData>?
       locationPrices; // Location ID -> Pricing
 
+  // "Add has child" on an EXISTING item: this new item (create only) becomes
+  // that item's child -- receivingQuantity/unitPrice above decide its cost,
+  // computed server-side as parentCost / receivingQuantity.
+  final int? linkParentId;
+
+  // New item registered together with a chain of new children (create only).
+  final List<NewChildSpec>? children;
+
+  // A cost_price change on edit that ripples to every child down the chain
+  // requires each affected child's new selling price, even if unchanged --
+  // see api/Items::update()'s child_cost_changes 422. Keyed by child item id.
+  final Map<int, double>? childUnitPrices;
+
   ItemFormData({
     required this.name,
     this.category = '',
@@ -492,6 +527,9 @@ class ItemFormData {
     this.attributeValue,
     this.deleted = 0,
     this.locationPrices,
+    this.linkParentId,
+    this.children,
+    this.childUnitPrices,
   });
 
   Map<String, dynamic> toJson() {
@@ -540,6 +578,17 @@ class ItemFormData {
         locationPricesJson[locationId.toString()] = pricing.toJson();
       });
       json['location_prices'] = locationPricesJson;
+    }
+
+    if (linkParentId != null) json['link_parent_id'] = linkParentId;
+
+    if (children != null && children!.isNotEmpty) {
+      json['children'] = children!.map((c) => c.toJson()).toList();
+    }
+
+    if (childUnitPrices != null && childUnitPrices!.isNotEmpty) {
+      json['child_unit_prices'] = childUnitPrices!
+          .map((childId, price) => MapEntry(childId.toString(), price));
     }
 
     return json;

@@ -87,7 +87,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     });
   }
 
-  void _showItemForm({Item? item}) {
+  void _showItemForm({Item? item, Item? parentItem}) {
     // Get current location for location-specific pricing
     final locationProvider = context.read<LocationProvider>();
     final currentLocationId = locationProvider.selectedLocation?.locationId;
@@ -96,6 +96,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       context: context,
       builder: (context) => ItemFormDialog(
         item: item,
+        parentItem: parentItem,
         currentLocationId: currentLocationId,
         onSaved: () {
           Navigator.pop(context);
@@ -589,8 +590,9 @@ class _ItemsScreenState extends State<ItemsScreen> {
           builder: (context, permissionProvider, child) {
             final hasEdit = permissionProvider.hasPermission(PermissionIds.itemsEdit);
             final hasDelete = permissionProvider.hasPermission(PermissionIds.itemsDelete);
+            final hasAddChild = permissionProvider.hasPermission(PermissionIds.itemsAddChild);
 
-            if (!hasEdit && !hasDelete) return const SizedBox.shrink();
+            if (!hasEdit && !hasDelete && !hasAddChild) return const SizedBox.shrink();
 
             return PopupMenuButton(
               itemBuilder: (context) => [
@@ -602,6 +604,17 @@ class _ItemsScreenState extends State<ItemsScreen> {
                         Icon(Icons.edit, size: 20),
                         SizedBox(width: 8),
                         Text('Edit'),
+                      ],
+                    ),
+                  ),
+                if (hasAddChild)
+                  const PopupMenuItem(
+                    value: 'add_child',
+                    child: Row(
+                      children: [
+                        Icon(Icons.add_circle_outline, size: 20, color: AppColors.primary),
+                        SizedBox(width: 8),
+                        Text('Add Has Child'),
                       ],
                     ),
                   ),
@@ -620,6 +633,8 @@ class _ItemsScreenState extends State<ItemsScreen> {
               onSelected: (value) {
                 if (value == 'edit') {
                   _showItemForm(item: item);
+                } else if (value == 'add_child') {
+                  _showItemForm(parentItem: item);
                 } else if (value == 'delete') {
                   _deleteItem(item);
                 }
@@ -637,11 +652,17 @@ class ItemFormDialog extends StatefulWidget {
   final VoidCallback onSaved;
   final int? currentLocationId; // Current location for location-specific pricing
 
+  // "Add has child" on an EXISTING item (web's per-row + icon): the form
+  // opens pre-filled as a new item that becomes parentItem's child. Only
+  // meaningful when item is null -- editing never links a parent this way.
+  final Item? parentItem;
+
   const ItemFormDialog({
     super.key,
     this.item,
     required this.onSaved,
     this.currentLocationId,
+    this.parentItem,
   });
 
   @override
@@ -682,6 +703,15 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
   String? _childId;          // item_id of selected child (retail PC)
   String _childName = '';    // display name
   List<Item> _childItems = [];
+
+  // New children registered together with this item ("+ Add another level"),
+  // only offered when creating a brand-new item outside parent mode. Each
+  // row is the next level down from the one above it.
+  final List<_NewChildRowControllers> _newChildRows = [];
+
+  // When a cost edit ripples to children down the chain, api/Items::update
+  // 422s and lists exactly what's needed -- held here only transiently
+  // while _saveItem prompts for and resubmits with their new prices.
 
   // Image picker state (landing clients only)
   final ImagePicker _imagePicker = ImagePicker();
@@ -748,6 +778,35 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
     _dormant = widget.item?.dormant ?? 'ACTIVE';
     _selectedCategoryName = widget.item?.category.isNotEmpty == true ? widget.item?.category : null;
 
+    // "Add has child": start as a copy of the parent (mirrors web
+    // Items::view()'s parent_id prefill), minus barcode/cost/price -- the
+    // child must be named differently and the cost is computed from the
+    // parent's, never copied.
+    final p = widget.parentItem;
+    if (p != null) {
+      _nameController.text = '${p.name} PC';
+      _categoryController.text = p.category;
+      _selectedCategoryName = p.category.isNotEmpty ? p.category : null;
+      _descriptionController.text = p.description;
+      _costPriceController.text = '0';
+      _unitPriceController.text = '0';
+      _receivingQuantityController.text = '';
+      _qtyPerPackController.text = p.qtyPerPack.toString();
+      _packNameController.text = p.packName;
+      _hsnCodeController.text = p.hsnCode;
+      _arrangeController.text = p.arrange.toString();
+      _discountLimitController.text = p.discountLimit.toString();
+      _allowAltDescription = p.allowAltDescription;
+      _isSerialized = p.isSerialized;
+      _stockType = p.stockType;
+      _itemType = p.itemType;
+      _taxCategoryId = p.taxCategoryId;
+      _supplierId = p.supplierId;
+      // Cost shown live as parent cost / receiving quantity -- rebuild on
+      // every keystroke rather than only on submit.
+      _receivingQuantityController.addListener(() => setState(() {}));
+    }
+
     _loadStockLocations();
   }
 
@@ -770,6 +829,9 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
     _wholesalePriceController.dispose();
     for (var controller in _quantityControllers.values) {
       controller.dispose();
+    }
+    for (var row in _newChildRows) {
+      row.dispose();
     }
     super.dispose();
   }
@@ -886,6 +948,37 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
   void _removeGalleryImage(int index)  => setState(() => _galleryImages.removeAt(index));
   void _removePortfolioImage(int index)=> setState(() => _portfolioImages.removeAt(index));
 
+  /// "+ Add another level": the new row's default name is the row above it
+  /// (or the item itself for the first row) plus " PC", mirroring web's
+  /// btn_add_child_level -- a nudge, not a requirement, since the name must
+  /// still differ from every level above it.
+  void _addChildRow() {
+    final aboveName = _newChildRows.isEmpty
+        ? _nameController.text.trim()
+        : _newChildRows.last.nameController.text.trim();
+    setState(() {
+      _newChildRows.add(_NewChildRowControllers(
+        name: aboveName.isNotEmpty ? '$aboveName PC' : '',
+      ));
+    });
+  }
+
+  void _removeChildRow(int index) {
+    setState(() => _newChildRows.removeAt(index).dispose());
+  }
+
+  /// The running cost for row [index]: the item's own cost for row 0,
+  /// otherwise the previous row's computed cost -- each level is cost
+  /// above it divided by its own receiving quantity, same as the server.
+  double _childRowCost(int index) {
+    double cost = double.tryParse(_costPriceController.text) ?? 0;
+    for (var i = 0; i <= index; i++) {
+      final rq = double.tryParse(_newChildRows[i].rqController.text) ?? 0;
+      cost = rq > 1 ? cost / rq : 0;
+    }
+    return double.parse(cost.toStringAsFixed(2));
+  }
+
   /// Validate profit margin to ensure no loss
   /// Returns error message if validation fails, null if valid
   String? _validateProfitMargin() {
@@ -912,12 +1005,60 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
     return null;
   }
 
+  /// Mirrors the server's validate_new_children / parent_item_id checks
+  /// (api/Items.php create()) so a typo is caught before the round trip,
+  /// not after. The server re-validates independently either way.
+  String? _validateChildAddition() {
+    final names = <String>[_nameController.text.trim().toLowerCase()];
+
+    if (widget.parentItem != null) {
+      final p = widget.parentItem!;
+      if (names.first == p.name.trim().toLowerCase()) {
+        return 'Change the name: the child cannot have the same name as the parent. Add PC (or another word) to it.';
+      }
+      final rq = double.tryParse(_receivingQuantityController.text);
+      if (rq == null || rq <= 1) {
+        return 'Enter the receiving quantity first (it must be greater than 1): the cost is the parent cost divided by it.';
+      }
+      final cost = double.parse((p.costPrice / rq).toStringAsFixed(2));
+      final price = double.tryParse(_unitPriceController.text) ?? 0;
+      if (price <= cost) {
+        return 'Enter the selling price, above its cost of ${NumberFormat('#,###').format(cost)} TSh.';
+      }
+    }
+
+    for (var i = 0; i < _newChildRows.length; i++) {
+      final row = _newChildRows[i];
+      final label = 'Child ${i + 1}';
+      final name = row.nameController.text.trim();
+      if (name.isEmpty) return '$label: enter its name.';
+      if (names.contains(name.toLowerCase())) {
+        return '$label: the name must differ from the items above it (add PC or another word): $name';
+      }
+      names.add(name.toLowerCase());
+
+      final rq = double.tryParse(row.rqController.text);
+      if (rq == null || rq <= 1) {
+        return '$label ($name): enter its receiving quantity (above 1): its cost is the cost above it divided by it.';
+      }
+      final cost = _childRowCost(i);
+      final price = double.tryParse(row.priceController.text);
+      if (price == null || price <= cost) {
+        return '$label ($name): enter its selling price, above its cost of ${NumberFormat('#,###').format(cost)} TSh.';
+      }
+    }
+
+    return null;
+  }
+
   Future<void> _saveItem() async {
     if (!_formKey.currentState!.validate()) return;
 
     // Validate profit margin before saving
     final profitError = _validateProfitMargin();
-    if (profitError != null) {
+    final childError = _validateChildAddition();
+    final formError = profitError ?? childError;
+    if (formError != null) {
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
@@ -928,7 +1069,7 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
               Text('Validation Error'),
             ],
           ),
-          content: Text(profitError),
+          content: Text(formError),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -992,60 +1133,108 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
     final hasItemCategories =
         ApiService.currentClient?.features.hasItemCategories ?? false;
 
-    final formData = ItemFormData(
-      name: _nameController.text.trim(),
-      category: hasItemCategories
-          ? (_selectedCategoryName ?? '')
-          : _categoryController.text.trim(),
-      description: _descriptionController.text.trim(),
-      itemNumber: _itemNumberController.text.trim().isEmpty
-          ? null
-          : _itemNumberController.text.trim(),
-      costPrice: defaultCostPrice,
-      unitPrice: defaultUnitPrice,
-      wholesalePrice: double.tryParse(_wholesalePriceController.text) ?? 0,
-      reorderLevel: double.tryParse(_reorderLevelController.text) ?? 0,
-      receivingQuantity: double.tryParse(_receivingQuantityController.text) ?? 1,
-      allowAltDescription: _allowAltDescription,
-      isSerialized: _isSerialized,
-      showOnLanding: _showOnLanding,
-      stockType: _stockType,
-      itemType: _itemType,
-      taxCategoryId: _taxCategoryId,
-      supplierId: _supplierId,
-      qtyPerPack: double.tryParse(_qtyPerPackController.text) ?? 1,
-      packName: _packNameController.text.trim(),
-      arrange: int.tryParse(_arrangeController.text) ?? 0,
-      discountLimit: defaultDiscountLimit,
-      child: _childId,
-      dormant: _dormant,
-      quantityByLocation: quantityByLocation,
-      locationPrices: locationPrices,
-    );
+    // A factory, not a single value: the cascading-cost retry below needs a
+    // second ItemFormData carrying child_unit_prices, with everything else
+    // identical to the first attempt.
+    ItemFormData buildFormData({Map<int, double>? childUnitPrices}) {
+      return ItemFormData(
+        name: _nameController.text.trim(),
+        category: hasItemCategories
+            ? (_selectedCategoryName ?? '')
+            : _categoryController.text.trim(),
+        description: _descriptionController.text.trim(),
+        itemNumber: _itemNumberController.text.trim().isEmpty
+            ? null
+            : _itemNumberController.text.trim(),
+        costPrice: defaultCostPrice,
+        unitPrice: defaultUnitPrice,
+        wholesalePrice: double.tryParse(_wholesalePriceController.text) ?? 0,
+        reorderLevel: double.tryParse(_reorderLevelController.text) ?? 0,
+        receivingQuantity: double.tryParse(_receivingQuantityController.text) ?? 1,
+        allowAltDescription: _allowAltDescription,
+        isSerialized: _isSerialized,
+        showOnLanding: _showOnLanding,
+        stockType: _stockType,
+        itemType: _itemType,
+        taxCategoryId: _taxCategoryId,
+        supplierId: _supplierId,
+        qtyPerPack: double.tryParse(_qtyPerPackController.text) ?? 1,
+        packName: _packNameController.text.trim(),
+        arrange: int.tryParse(_arrangeController.text) ?? 0,
+        discountLimit: defaultDiscountLimit,
+        child: _childId,
+        dormant: _dormant,
+        quantityByLocation: quantityByLocation,
+        locationPrices: locationPrices,
+        linkParentId: widget.parentItem?.itemId,
+        children: _newChildRows.isEmpty
+            ? null
+            : _newChildRows
+                .asMap()
+                .entries
+                .map((e) => NewChildSpec(
+                      name: e.value.nameController.text.trim(),
+                      receivingQuantity:
+                          double.tryParse(e.value.rqController.text) ?? 0,
+                      unitPrice:
+                          double.tryParse(e.value.priceController.text) ?? 0,
+                    ))
+                .toList(),
+        childUnitPrices: childUnitPrices,
+      );
+    }
 
     // Use multipart image upload only for clients with landing page
     final hasLanding = ApiService.currentClient?.features.hasLandingPage ?? false;
     final hasImages = hasLanding &&
         (_mainImage != null || _galleryImages.isNotEmpty || _portfolioImages.isNotEmpty);
 
-    final response = hasImages
-        ? (widget.item == null
-            ? await _apiService.createItemWithImages(
-                formData,
-                mainImagePath: _mainImage?.path,
-                galleryImagePaths: _galleryImages.map((f) => f.path).toList(),
-                portfolioImagePaths: _portfolioImages.map((f) => f.path).toList(),
-              )
-            : await _apiService.updateItemWithImages(
-                widget.item!.itemId,
-                formData,
-                mainImagePath: _mainImage?.path,
-                galleryImagePaths: _galleryImages.map((f) => f.path).toList(),
-                portfolioImagePaths: _portfolioImages.map((f) => f.path).toList(),
-              ))
-        : (widget.item == null
-            ? await _apiService.createItem(formData)
-            : await _apiService.updateItem(widget.item!.itemId, formData));
+    Future<ApiResponse<Item>> submit(ItemFormData data) {
+      return hasImages
+          ? (widget.item == null
+              ? _apiService.createItemWithImages(
+                  data,
+                  mainImagePath: _mainImage?.path,
+                  galleryImagePaths: _galleryImages.map((f) => f.path).toList(),
+                  portfolioImagePaths: _portfolioImages.map((f) => f.path).toList(),
+                )
+              : _apiService.updateItemWithImages(
+                  widget.item!.itemId,
+                  data,
+                  mainImagePath: _mainImage?.path,
+                  galleryImagePaths: _galleryImages.map((f) => f.path).toList(),
+                  portfolioImagePaths: _portfolioImages.map((f) => f.path).toList(),
+                ))
+          : (widget.item == null
+              ? _apiService.createItem(data)
+              : _apiService.updateItem(widget.item!.itemId, data));
+    }
+
+    var response = await submit(buildFormData());
+
+    // A cost change ripples to every child down the chain: the server 422s
+    // and lists exactly who's affected and their new cost, rather than
+    // silently moving their cost without a selling price above it.
+    if (!response.isSuccess &&
+        !response.isPending &&
+        response.statusCode == 422 &&
+        response.errors?['children'] is List) {
+      if (!mounted) return;
+      final affected = (response.errors!['children'] as List)
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      final prices = await showDialog<Map<int, double>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ChildCostCascadeDialog(children: affected),
+      );
+      if (prices == null) {
+        setState(() => _isSubmitting = false);
+        return;
+      }
+      response = await submit(buildFormData(childUnitPrices: prices));
+    }
 
     setState(() => _isSubmitting = false);
 
@@ -1108,6 +1297,28 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
             ),
+            if (widget.parentItem != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+                  ),
+                  child: Text(
+                    'Adding a child of ${widget.parentItem!.name} '
+                    '(cost ${NumberFormat('#,###').format(widget.parentItem!.costPrice)} TSh). '
+                    'Everything is copied from it. Type the receiving quantity first '
+                    '(how many of this item make one ${widget.parentItem!.name}, more '
+                    'than 1): the cost is the parent cost divided by it. Then enter '
+                    'the selling price.',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
             // Tab Bar
             TabBar(
               controller: _tabController,
@@ -1239,14 +1450,36 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
           if (canSeeCostPrice)
             Column(
               children: [
-                TextFormField(
-                  controller: _costPriceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Cost Price',
-                    border: OutlineInputBorder(),
+                if (widget.parentItem != null)
+                  Builder(builder: (context) {
+                    final rq = double.tryParse(_receivingQuantityController.text);
+                    final cost = (rq != null && rq > 1)
+                        ? widget.parentItem!.costPrice / rq
+                        : null;
+                    return InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Cost Price (computed)',
+                        border: OutlineInputBorder(),
+                        helperText: 'Parent cost ÷ receiving quantity',
+                      ),
+                      child: Text(
+                        cost != null
+                            ? '${NumberFormat('#,##0.##').format(cost)} TSh'
+                            : 'Enter receiving quantity below first',
+                        style: TextStyle(
+                            color: cost != null ? null : Colors.grey),
+                      ),
+                    );
+                  })
+                else
+                  TextFormField(
+                    controller: _costPriceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Cost Price',
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.number,
                   ),
-                  keyboardType: TextInputType.number,
-                ),
                 const SizedBox(height: 16),
               ],
             ),
@@ -1373,6 +1606,16 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
             ),
           ],
           const SizedBox(height: 16),
+          // "+ Add another level": register new child item(s) together with
+          // this one. Only on a brand-new item, outside parent mode -- an
+          // edit or a child-of-an-existing-item form never offers this.
+          if (widget.item == null &&
+              widget.parentItem == null &&
+              context
+                  .watch<PermissionProvider>()
+                  .hasPermission(PermissionIds.itemsAddChild))
+            _buildNewChildrenSection(),
+          const SizedBox(height: 16),
           // Reorder Level
           TextFormField(
             controller: _reorderLevelController,
@@ -1467,6 +1710,96 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
               );
             }).toList(),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// Stacked "+ Add another level" rows -- each one the next level down the
+  /// chain from the one above it (or from this item, for the first row).
+  Widget _buildNewChildrenSection() {
+    final currency = NumberFormat('#,##0.##');
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.amber.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('This item has children',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Text(
+            'Register it together with one or more child items (e.g. a '
+            'carton and its retail pack). Type the receiving quantity first: '
+            'the cost is the level above divided by it.',
+            style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+          ),
+          for (var i = 0; i < _newChildRows.length; i++) ...[
+            const Divider(height: 24),
+            Row(
+              children: [
+                Text('Child ${i + 1}',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  color: AppColors.error,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _removeChildRow(i),
+                ),
+              ],
+            ),
+            TextFormField(
+              controller: _newChildRows[i].nameController,
+              decoration: const InputDecoration(
+                labelText: 'Name',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _newChildRows[i].rqController,
+                    decoration: const InputDecoration(
+                      labelText: 'Receiving qty',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    controller: _newChildRows[i].priceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Selling price',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('Cost: ${currency.format(_childRowCost(i))} TSh',
+                style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _addChildRow,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add another level (child of the child)'),
+          ),
         ],
       ),
     );
@@ -1778,6 +2111,145 @@ class _ItemFormDialogState extends State<ItemFormDialog> with SingleTickerProvid
           ),
         ],
       ),
+    );
+  }
+}
+
+// ─── "Add has child": new child rows + the cost-cascade prompt ─────────────
+
+/// Controllers for one stacked "+ Add another level" row. A plain holder,
+/// not a widget -- ItemFormDialog owns the list so rows survive rebuilds.
+class _NewChildRowControllers {
+  final TextEditingController nameController;
+  final TextEditingController rqController;
+  final TextEditingController priceController;
+
+  _NewChildRowControllers({String name = ''})
+      : nameController = TextEditingController(text: name),
+        rqController = TextEditingController(),
+        priceController = TextEditingController();
+
+  void dispose() {
+    nameController.dispose();
+    rqController.dispose();
+    priceController.dispose();
+  }
+}
+
+/// Prompts for every child's new selling price when a parent's cost edit
+/// ripples down the chain (api/Items::update()'s 422 on child_cost_changes).
+/// Returns {child_item_id: new price} on confirm, null on cancel.
+class _ChildCostCascadeDialog extends StatefulWidget {
+  final List<Map<String, dynamic>> children;
+
+  const _ChildCostCascadeDialog({required this.children});
+
+  @override
+  State<_ChildCostCascadeDialog> createState() =>
+      _ChildCostCascadeDialogState();
+}
+
+class _ChildCostCascadeDialogState extends State<_ChildCostCascadeDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final Map<int, TextEditingController> _controllers;
+  final _currency = NumberFormat('#,###');
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = {
+      for (final c in widget.children)
+        (c['child_item_id'] as num).toInt(): TextEditingController(
+          text: (c['current_child_unit_price'] as num?)?.toString() ?? '',
+        ),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _confirm() {
+    if (!_formKey.currentState!.validate()) return;
+    final prices = _controllers.map(
+      (id, controller) => MapEntry(id, double.parse(controller.text)),
+    );
+    Navigator.pop(context, prices);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Child prices need updating'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This cost change ripples down to the item(s) below. Enter '
+                'each one\'s new selling price (above its new cost), even if '
+                'it stays the same.',
+              ),
+              const SizedBox(height: 16),
+              ...widget.children.map((c) {
+                final id = (c['child_item_id'] as num).toInt();
+                final newCost = (c['new_child_cost'] as num).toDouble();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(c['child_name']?.toString() ?? 'Item #$id',
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(
+                        'Cost: ${_currency.format(c['current_child_cost'])} → ${_currency.format(newCost)} TSh',
+                        style: TextStyle(
+                            fontSize: 12.5, color: Colors.grey[600]),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _controllers[id],
+                        decoration: const InputDecoration(
+                          labelText: 'New selling price',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        keyboardType: TextInputType.number,
+                        validator: (value) {
+                          final price = double.tryParse(value ?? '');
+                          if (price == null) return 'Enter a price';
+                          if (price <= newCost) {
+                            return 'Must be above the new cost (${_currency.format(newCost)})';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _confirm,
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }
