@@ -77,10 +77,24 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
   /// threshold for them, not just left it at the untouched default.
   bool _reorderAboveOneFilter = false;
 
+  /// When true, only chains that have at least one item with a change
+  /// waiting for approval -- mirrors web's "Waiting approval (N)" button.
+  bool _pendingOnlyFilter = false;
+
+  /// 'default' (server order) | 'az' | 'za' -- sorts root chains by
+  /// category, mirroring web's "Sort: category A-Z/Z-A" dropdown.
+  String _sortMode = 'default';
+
+  /// A category pinned to the top of the list -- mirrors web's
+  /// "Pin category" button. Session-only (not persisted across app
+  /// restarts), unlike web's browser-local PINS.
+  String? _pinnedCategory;
+
   bool get _hasActiveFilters =>
       _categoryFilter != null ||
       _verifiedFilter != null ||
-      _reorderAboveOneFilter;
+      _reorderAboveOneFilter ||
+      _pendingOnlyFilter;
 
   @override
   void initState() {
@@ -379,6 +393,19 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
     return count;
   }
 
+  int get _pendingCount {
+    int count = 0;
+    void walk(List<ItemHierarchyNode> nodes) {
+      for (final n in nodes) {
+        if (n.isPendingApproval) count++;
+        walk(n.children);
+      }
+    }
+
+    if (_tree != null) walk(_tree!);
+    return count;
+  }
+
   /// Flattens the tree into visible rows -- respecting collapse state, and
   /// while a search term or filter is active, showing only nodes that
   /// match (by name/id, category, verified state, and/or reorder level)
@@ -404,6 +431,7 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
         return false;
       }
       if (_reorderAboveOneFilter && n.reorderLevel <= 1) return false;
+      if (_pendingOnlyFilter && !n.isPendingApproval) return false;
       return true;
     }
 
@@ -421,8 +449,26 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
       }
     }
 
-    walk(_tree!, []);
+    walk(_orderedRoots(), []);
     return out;
+  }
+
+  /// Root chains in display order -- sorted by category (mirrors web's
+  /// "Sort: category A-Z/Z-A"), then with the pinned category (if any)
+  /// moved to the top, same as web's "Pin category".
+  List<ItemHierarchyNode> _orderedRoots() {
+    var roots = List<ItemHierarchyNode>.from(_tree!);
+    if (_sortMode == 'az') {
+      roots.sort((a, b) => a.category.toLowerCase().compareTo(b.category.toLowerCase()));
+    } else if (_sortMode == 'za') {
+      roots.sort((a, b) => b.category.toLowerCase().compareTo(a.category.toLowerCase()));
+    }
+    if (_pinnedCategory != null) {
+      final pinned = roots.where((n) => n.category == _pinnedCategory).toList();
+      final rest = roots.where((n) => n.category != _pinnedCategory).toList();
+      roots = [...pinned, ...rest];
+    }
+    return roots;
   }
 
   @override
@@ -579,6 +625,30 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
                       onTap: () => setState(() =>
                           _reorderAboveOneFilter = !_reorderAboveOneFilter),
                     ),
+                    _filterChip(
+                      icon: Icons.hourglass_top,
+                      label: 'Waiting approval ($_pendingCount)',
+                      active: _pendingOnlyFilter,
+                      onTap: _pendingCount == 0
+                          ? null
+                          : () => setState(
+                              () => _pendingOnlyFilter = !_pendingOnlyFilter),
+                    ),
+                    _filterChip(
+                      icon: Icons.push_pin_outlined,
+                      label: _pinnedCategory != null
+                          ? 'Unpin ${_pinnedCategory!}'
+                          : 'Pin category',
+                      active: _pinnedCategory != null,
+                      onTap: _categoryFilter == null && _pinnedCategory == null
+                          ? null
+                          : () => setState(() {
+                                _pinnedCategory = _pinnedCategory != null
+                                    ? null
+                                    : _categoryFilter;
+                              }),
+                    ),
+                    _sortMenu(),
                     if (_hasActiveFilters)
                       _filterChip(
                         icon: Icons.close,
@@ -588,16 +658,31 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
                           _categoryFilter = null;
                           _verifiedFilter = null;
                           _reorderAboveOneFilter = false;
+                          _pendingOnlyFilter = false;
                         }),
                       ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _legendDot(AppColors.warning, 'Wholesale unit'),
-                    const SizedBox(width: 16),
                     _legendDot(AppColors.success, 'Retail unit'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            size: 13, color: AppColors.warning),
+                        const SizedBox(width: 4),
+                        Text('conversion ratio looks off',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white.withOpacity(0.85))),
+                      ],
+                    ),
                   ],
                 ),
               ],
@@ -656,30 +741,84 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
     required IconData icon,
     required String label,
     required bool active,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
+    final disabled = onTap == null;
+    final dim = disabled ? 0.4 : 1.0;
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
+      child: Opacity(
+        opacity: dim,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: active ? Colors.white : Colors.white.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(16),
+            border:
+                Border.all(color: Colors.white.withOpacity(active ? 0 : 0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon,
+                  size: 14,
+                  color: active ? AppColors.brandPrimary : Colors.white),
+              const SizedBox(width: 5),
+              Text(label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? AppColors.brandPrimary : Colors.white,
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "Sort: default / category A-Z / category Z-A" -- mirrors web's sort
+  /// dropdown, reordering root chains (see _orderedRoots()).
+  Widget _sortMenu() {
+    const labels = {
+      'default': 'Sort: default',
+      'az': 'Sort: A-Z',
+      'za': 'Sort: Z-A',
+    };
+    return PopupMenuButton<String>(
+      initialValue: _sortMode,
+      onSelected: (mode) => setState(() => _sortMode = mode),
+      itemBuilder: (context) => labels.entries
+          .map((e) => PopupMenuItem(value: e.key, child: Text(e.value)))
+          .toList(),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.white.withOpacity(0.12),
+          color: _sortMode != 'default'
+              ? Colors.white
+              : Colors.white.withOpacity(0.12),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withOpacity(active ? 0 : 0.3)),
+          border: Border.all(
+              color: Colors.white.withOpacity(_sortMode != 'default' ? 0 : 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon,
+            Icon(Icons.sort_by_alpha,
                 size: 14,
-                color: active ? AppColors.brandPrimary : Colors.white),
+                color: _sortMode != 'default'
+                    ? AppColors.brandPrimary
+                    : Colors.white),
             const SizedBox(width: 5),
-            Text(label,
+            Text(labels[_sortMode]!,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: active ? AppColors.brandPrimary : Colors.white,
+                  fontWeight:
+                      _sortMode != 'default' ? FontWeight.w700 : FontWeight.w500,
+                  color: _sortMode != 'default'
+                      ? AppColors.brandPrimary
+                      : Colors.white,
                 )),
           ],
         ),
@@ -815,11 +954,11 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemCount: rows.length,
-      itemBuilder: (context, i) => _buildRow(rows[i], isDark),
+      itemBuilder: (context, i) => _buildRow(rows[i], isDark, i + 1),
     );
   }
 
-  Widget _buildRow(_HierRow row, bool isDark) {
+  Widget _buildRow(_HierRow row, bool isDark, int rowNumber) {
     final node = row.node;
     final hasChildren = node.children.isNotEmpty;
     final collapsed = _collapsed.contains(node.itemId);
@@ -887,14 +1026,26 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
                 children: [
                   Row(
                     children: [
+                      Text(
+                        '$rowNumber.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: isDark
+                              ? AppColors.darkTextLight
+                              : AppColors.textLight,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
                       if (node.isVerified) ...[
                         const Icon(Icons.verified,
                             size: 13, color: AppColors.success),
                         const SizedBox(width: 4),
                       ],
-                      Expanded(
+                      Flexible(
                         child: Text(
                           node.name,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: node.depth == 0
                                 ? FontWeight.w700
@@ -905,6 +1056,25 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '#${node.itemId}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: isDark
+                              ? AppColors.darkTextLight
+                              : AppColors.textLight,
+                        ),
+                      ),
+                      if (node.conversionRatioWarning != null) ...[
+                        const SizedBox(width: 5),
+                        Tooltip(
+                          message: node.conversionRatioWarning!,
+                          triggerMode: TooltipTriggerMode.tap,
+                          child: const Icon(Icons.warning_amber_rounded,
+                              size: 13, color: AppColors.warning),
+                        ),
+                      ],
                       if (node.depth > 0) ...[
                         const SizedBox(width: 6),
                         Container(

@@ -49,6 +49,20 @@ class ItemHierarchyNode {
 
   bool get isLowStock => reorderLevel > 0 && stockQty <= reorderLevel;
 
+  /// Flags a chain whose yield looks wrong -- mirrors web's hierarchy.php
+  /// exactly: a direct bulk-to-retail split (depth 1) should multiply out
+  /// to more than 1 retail unit, while the root of a chain (depth 0) IS
+  /// the whole unit and should stay at a yield of 1.
+  String? get conversionRatioWarning {
+    if (depth == 1 && receivingQuantity <= 1) {
+      return 'A bulk item should split into more than 1 retail unit';
+    }
+    if (depth == 0 && receivingQuantity > 1) {
+      return "The top of a chain should have a yield of 1 (it's the whole unit itself)";
+    }
+    return null;
+  }
+
   /// Whether this item has ANY pending change at all -- drives the row's
   /// "Waiting approval" badge (informational; doesn't by itself say which
   /// field is blocked, see [isFieldPending]).
