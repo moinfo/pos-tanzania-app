@@ -2197,9 +2197,11 @@ class _SalesScreenState extends State<SalesScreen> {
       final hasCreditPayment = saleProvider.payments.any(
         (p) => p.paymentType.toLowerCase().contains('credit'),
       );
-      final hasCashPayment = saleProvider.payments.any(
-        (p) => p.paymentType == 'Cash',
-      );
+      // Bank is confirmed like Cash: the server has no separate bank
+      // confirmation, so the tap is logged with confirm_cash.
+      bool isCashLike(SalePayment p) =>
+          p.paymentType == 'Cash' || p.paymentType == 'Bank';
+      final hasCashPayment = saleProvider.payments.any(isCashLike);
 
       if (hasCreditPayment || hasCashPayment) {
         // A child customer taps its parent's card.
@@ -2222,7 +2224,7 @@ class _SalesScreenState extends State<SalesScreen> {
             .where((p) => p.paymentType.toLowerCase().contains('credit'))
             .fold<double>(0, (sum, p) => sum + p.amount);
         final cashAmount = saleProvider.payments
-            .where((p) => p.paymentType == 'Cash')
+            .where(isCashLike)
             .fold<double>(0, (sum, p) => sum + p.amount);
         final confirmAmount = hasCreditPayment ? creditAmount : cashAmount;
 
@@ -2233,7 +2235,7 @@ class _SalesScreenState extends State<SalesScreen> {
             title: hasCreditPayment ? 'Confirm Credit Sale' : 'Confirm Cash Sale',
             subtitle: hasCreditPayment
                 ? 'Customer must scan NFC card to confirm credit purchase of TZS ${_currencyFormat.format(confirmAmount)}'
-                : 'Customer must scan NFC card to confirm cash payment of TZS ${_currencyFormat.format(confirmAmount)}',
+                : 'Customer must scan NFC card to confirm payment of TZS ${_currencyFormat.format(confirmAmount)}',
             expectedCardUid: card.cardUid,
             lookupCustomer: false,
           ),
