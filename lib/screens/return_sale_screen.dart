@@ -4,6 +4,8 @@ import '../models/sale.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/nfc_scan_dialog.dart';
+import '../services/nfc_service.dart';
 
 class ReturnSaleScreen extends StatefulWidget {
   final int saleId;
@@ -220,6 +222,13 @@ class _ReturnSaleScreenState extends State<ReturnSaleScreen> {
 
     setState(() => _isProcessing = true);
 
+    // An NFC Enabled customer confirms a return by tapping their own card,
+    // the same as a sale. Nothing is posted until they have tapped.
+    if (!await _confirmReturnWithNfc()) {
+      if (mounted) setState(() => _isProcessing = false);
+      return;
+    }
+
     final response = await _apiService.processReturn(
       saleId: widget.saleId,
       lines: lines,
@@ -245,6 +254,53 @@ class _ReturnSaleScreenState extends State<ReturnSaleScreen> {
         ),
       );
     }
+  }
+
+  /// Returns true when the return may go ahead: the customer is not NFC
+  /// Enabled, or they have tapped their card. A child customer taps the
+  /// parent's card.
+  Future<bool> _confirmReturnWithNfc() async {
+    final customerId = _modalData?.customerId;
+    if (customerId == null || customerId <= 0) return true;
+
+    final settings = await _apiService.getCustomerNfcSettings(customerId);
+    if (!settings.isSuccess || settings.data?.nfcEnabled != true) return true;
+
+    final cards =
+        await _apiService.getCustomerCards(settings.data?.parentId ?? customerId);
+    if (!mounted) return false;
+    if (!cards.isSuccess || cards.data == null || cards.data!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Customer is NFC Enabled but has no NFC card linked'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+
+    final card = cards.data!.first;
+    final amount = _estimatedRefund;
+    final scan = await showDialog<NfcScanResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => NfcScanDialog(
+        title: 'Confirm Return',
+        subtitle:
+            'Customer must scan NFC card to confirm the return of TZS ${_currencyFormat.format(amount)}',
+        expectedCardUid: card.cardUid,
+        lookupCustomer: false,
+      ),
+    );
+    // Null means the seller cancelled; the return does not go ahead.
+    if (scan == null || !mounted) return false;
+
+    await _apiService.confirmCashSaleWithNfc(
+      cardUid: card.cardUid,
+      amount: amount,
+      saleId: widget.saleId,
+    );
+    return true;
   }
 
   void _showSuccessDialog(ReturnResult result) {

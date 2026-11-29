@@ -627,6 +627,7 @@ class ReturnPaymentType {
 
 class ReturnModalData {
   final int saleId;
+  final int? customerId;
   final String customerName;
   final bool hasAnyReturn;
   final List<ReturnableItem> items;
@@ -634,6 +635,7 @@ class ReturnModalData {
 
   const ReturnModalData({
     required this.saleId,
+    this.customerId,
     required this.customerName,
     required this.hasAnyReturn,
     required this.items,
@@ -646,6 +648,9 @@ class ReturnModalData {
       saleId: json['sale_id'] is int
           ? json['sale_id'] as int
           : int.tryParse(json['sale_id']?.toString() ?? '') ?? 0,
+      customerId: json['customer_id'] == null
+          ? null
+          : int.tryParse(json['customer_id'].toString()),
       customerName: json['customer_name']?.toString() ?? '',
       hasAnyReturn: json['has_any_return'] == true,
       items: (json['items'] as List)
