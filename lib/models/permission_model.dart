@@ -439,6 +439,9 @@ class PermissionIds {
   static const String nfcCardsView = 'nfc_cards_view';
   static const String nfcCardsRegister = 'nfc_cards_register';
   static const String nfcCardsUnregister = 'nfc_cards_unregister';
+  /// Activate / deactivate a card. Its own grant, separate from editing or
+  /// transferring a card (server: nfc_cards_activate).
+  static const String nfcCardsActivate = 'nfc_cards_activate';
   static const String nfcCardsDeposit = 'nfc_cards_deposit';
   static const String nfcCardsStatement = 'nfc_cards_statement';
   static const String nfcCardsSettings = 'nfc_cards_settings';

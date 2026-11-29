@@ -488,7 +488,7 @@ class _NfcCardsScreenState extends State<NfcCardsScreen> {
                             ],
                           ),
                         ),
-                      if (permissionProvider.hasPermission(PermissionIds.nfcCardsUnregister))
+                      if (permissionProvider.hasPermission(PermissionIds.nfcCardsActivate))
                         const PopupMenuItem(
                           value: 'deactivate',
                           child: Row(
