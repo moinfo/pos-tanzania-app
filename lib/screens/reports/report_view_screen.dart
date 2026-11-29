@@ -30,9 +30,9 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   ReportData? _reportData;
   GraphicalReportData? _graphicalData;
 
-  // Filter state - default from first day of current month to today
-  DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _endDate = DateTime.now();
+  // Filter state - defaults to today only, matching the web reports' default.
+  DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+  DateTime _endDate = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
 
   @override
   void initState() {
@@ -78,9 +78,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   }
 
   bool _isGraphicalReport(ReportType type) {
-    return type == ReportType.graphicalSales ||
-        type == ReportType.graphicalItems ||
-        type == ReportType.graphicalCategories;
+    return type.apiPath.startsWith('reports/graphical/');
   }
 
   Future<void> _loadTableReport(String startDate, String endDate) async {
@@ -113,20 +111,10 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
-    String graphType;
-    switch (widget.reportType) {
-      case ReportType.graphicalSales:
-        graphType = 'sales';
-        break;
-      case ReportType.graphicalItems:
-        graphType = 'items';
-        break;
-      case ReportType.graphicalCategories:
-        graphType = 'categories';
-        break;
-      default:
-        graphType = 'sales';
-    }
+    // apiPath is always 'reports/graphical/<graphType>' for every graphical
+    // ReportType -- see the apiPath getter -- so this never needs its own
+    // per-type list to stay in sync with.
+    final graphType = widget.reportType.apiPath.replaceFirst('reports/graphical/', '');
 
     final response = await _apiService.getGraphicalReport(
       graphType,

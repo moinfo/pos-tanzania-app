@@ -204,6 +204,10 @@ class SpecificReportData {
 /// Report types enumeration
 enum ReportType {
   // Summary Reports
+  // summarySales is actually web's broader "Transactions" report
+  // (permission reports_sales) -- kept under its old name for backwards
+  // compatibility with anything already depending on it; summaryRevenues
+  // below is the real, narrower "Sales" report (Date + Total only).
   summarySales,
   summaryItems,
   summaryCategories,
@@ -215,6 +219,16 @@ enum ReportType {
   summaryTaxes,
   summarySalesTaxes,
   summarySuppliers,
+  summaryRevenues,
+  summaryProfits,
+  summaryTurnovers,
+  summaryMargins,
+  summaryTakings,
+  summaryGains,
+  summarySalesMonthly,
+  summarySalesYearly,
+  summaryProfitMonthly,
+  summaryProfitYearly,
 
   // Detailed Reports
   detailedSales,
@@ -235,6 +249,24 @@ enum ReportType {
   graphicalSales,
   graphicalItems,
   graphicalCategories,
+  graphicalCustomers,
+  graphicalEmployees,
+  graphicalPayments,
+  graphicalExpenses,
+  graphicalDiscounts,
+  graphicalTaxes,
+  graphicalSalesTaxes,
+  graphicalSuppliers,
+  graphicalRevenues,
+  graphicalProfits,
+  graphicalTurnovers,
+  graphicalMargins,
+  graphicalTakings,
+  graphicalGains,
+  graphicalSalesMonthly,
+  graphicalSalesYearly,
+  graphicalProfitMonthly,
+  graphicalProfitYearly,
 }
 
 extension ReportTypeExtension on ReportType {
@@ -262,6 +294,26 @@ extension ReportTypeExtension on ReportType {
         return 'reports/summary/sales_taxes';
       case ReportType.summarySuppliers:
         return 'reports/summary/suppliers';
+      case ReportType.summaryRevenues:
+        return 'reports/summary/revenues';
+      case ReportType.summaryProfits:
+        return 'reports/summary/profits';
+      case ReportType.summaryTurnovers:
+        return 'reports/summary/turnovers';
+      case ReportType.summaryMargins:
+        return 'reports/summary/margins';
+      case ReportType.summaryTakings:
+        return 'reports/summary/takings';
+      case ReportType.summaryGains:
+        return 'reports/summary/gains';
+      case ReportType.summarySalesMonthly:
+        return 'reports/summary/sales_monthly';
+      case ReportType.summarySalesYearly:
+        return 'reports/summary/sales_yearly';
+      case ReportType.summaryProfitMonthly:
+        return 'reports/summary/profit_monthly';
+      case ReportType.summaryProfitYearly:
+        return 'reports/summary/profit_yearly';
       case ReportType.detailedSales:
         return 'reports/detailed/sales';
       case ReportType.detailedReceivings:
@@ -286,13 +338,49 @@ extension ReportTypeExtension on ReportType {
         return 'reports/graphical/items';
       case ReportType.graphicalCategories:
         return 'reports/graphical/categories';
+      case ReportType.graphicalCustomers:
+        return 'reports/graphical/customers';
+      case ReportType.graphicalEmployees:
+        return 'reports/graphical/employees';
+      case ReportType.graphicalPayments:
+        return 'reports/graphical/payments';
+      case ReportType.graphicalExpenses:
+        return 'reports/graphical/expenses';
+      case ReportType.graphicalDiscounts:
+        return 'reports/graphical/discounts';
+      case ReportType.graphicalTaxes:
+        return 'reports/graphical/taxes';
+      case ReportType.graphicalSalesTaxes:
+        return 'reports/graphical/sales_taxes';
+      case ReportType.graphicalSuppliers:
+        return 'reports/graphical/suppliers';
+      case ReportType.graphicalRevenues:
+        return 'reports/graphical/revenues';
+      case ReportType.graphicalProfits:
+        return 'reports/graphical/profits';
+      case ReportType.graphicalTurnovers:
+        return 'reports/graphical/turnovers';
+      case ReportType.graphicalMargins:
+        return 'reports/graphical/margins';
+      case ReportType.graphicalTakings:
+        return 'reports/graphical/takings';
+      case ReportType.graphicalGains:
+        return 'reports/graphical/gains';
+      case ReportType.graphicalSalesMonthly:
+        return 'reports/graphical/sales_monthly';
+      case ReportType.graphicalSalesYearly:
+        return 'reports/graphical/sales_yearly';
+      case ReportType.graphicalProfitMonthly:
+        return 'reports/graphical/profit_monthly';
+      case ReportType.graphicalProfitYearly:
+        return 'reports/graphical/profit_yearly';
     }
   }
 
   String get displayName {
     switch (this) {
       case ReportType.summarySales:
-        return 'Sales Summary';
+        return 'Transactions Summary';
       case ReportType.summaryItems:
         return 'Items Summary';
       case ReportType.summaryCategories:
@@ -313,8 +401,28 @@ extension ReportTypeExtension on ReportType {
         return 'Sales Taxes Summary';
       case ReportType.summarySuppliers:
         return 'Suppliers Summary';
+      case ReportType.summaryRevenues:
+        return 'Sales Summary';
+      case ReportType.summaryProfits:
+        return 'Profit Summary';
+      case ReportType.summaryTurnovers:
+        return 'Item Sales Summary';
+      case ReportType.summaryMargins:
+        return 'Item Profit Summary';
+      case ReportType.summaryTakings:
+        return 'Category Sales Summary';
+      case ReportType.summaryGains:
+        return 'Category Profit Summary';
+      case ReportType.summarySalesMonthly:
+        return 'Sales - Monthly';
+      case ReportType.summarySalesYearly:
+        return 'Sales - Yearly';
+      case ReportType.summaryProfitMonthly:
+        return 'Profit - Monthly';
+      case ReportType.summaryProfitYearly:
+        return 'Profit - Yearly';
       case ReportType.detailedSales:
-        return 'Detailed Sales';
+        return 'Detailed Transactions';
       case ReportType.detailedReceivings:
         return 'Detailed Receivings';
       case ReportType.detailedCustomers:
@@ -332,11 +440,47 @@ extension ReportTypeExtension on ReportType {
       case ReportType.specificEmployee:
         return 'Employee Report';
       case ReportType.graphicalSales:
-        return 'Sales Chart';
+        return 'Transactions Chart';
       case ReportType.graphicalItems:
         return 'Items Chart';
       case ReportType.graphicalCategories:
         return 'Categories Chart';
+      case ReportType.graphicalCustomers:
+        return 'Customers Chart';
+      case ReportType.graphicalEmployees:
+        return 'Employees Chart';
+      case ReportType.graphicalPayments:
+        return 'Payments Chart';
+      case ReportType.graphicalExpenses:
+        return 'Expenses Chart';
+      case ReportType.graphicalDiscounts:
+        return 'Discounts Chart';
+      case ReportType.graphicalTaxes:
+        return 'Taxes Chart';
+      case ReportType.graphicalSalesTaxes:
+        return 'Sales Taxes Chart';
+      case ReportType.graphicalSuppliers:
+        return 'Suppliers Chart';
+      case ReportType.graphicalRevenues:
+        return 'Sales Chart';
+      case ReportType.graphicalProfits:
+        return 'Profit Chart';
+      case ReportType.graphicalTurnovers:
+        return 'Item Sales Chart';
+      case ReportType.graphicalMargins:
+        return 'Item Profit Chart';
+      case ReportType.graphicalTakings:
+        return 'Category Sales Chart';
+      case ReportType.graphicalGains:
+        return 'Category Profit Chart';
+      case ReportType.graphicalSalesMonthly:
+        return 'Sales - Monthly Chart';
+      case ReportType.graphicalSalesYearly:
+        return 'Sales - Yearly Chart';
+      case ReportType.graphicalProfitMonthly:
+        return 'Profit - Monthly Chart';
+      case ReportType.graphicalProfitYearly:
+        return 'Profit - Yearly Chart';
     }
   }
 
@@ -355,22 +499,30 @@ extension ReportTypeExtension on ReportType {
       case ReportType.summaryCustomers:
       case ReportType.detailedCustomers:
       case ReportType.specificCustomer:
+      case ReportType.graphicalCustomers:
         return 'people';
       case ReportType.summaryEmployees:
       case ReportType.detailedEmployees:
       case ReportType.specificEmployee:
+      case ReportType.graphicalEmployees:
         return 'badge';
       case ReportType.summaryPayments:
+      case ReportType.graphicalPayments:
         return 'payments';
       case ReportType.summaryExpenses:
+      case ReportType.graphicalExpenses:
         return 'receipt_long';
       case ReportType.summaryDiscounts:
       case ReportType.detailedDiscounts:
+      case ReportType.graphicalDiscounts:
         return 'local_offer';
       case ReportType.summaryTaxes:
       case ReportType.summarySalesTaxes:
+      case ReportType.graphicalTaxes:
+      case ReportType.graphicalSalesTaxes:
         return 'account_balance';
       case ReportType.summarySuppliers:
+      case ReportType.graphicalSuppliers:
         return 'local_shipping';
       case ReportType.detailedReceivings:
         return 'move_to_inbox';
@@ -378,6 +530,32 @@ extension ReportTypeExtension on ReportType {
         return 'inventory';
       case ReportType.inventoryLow:
         return 'warning';
+      case ReportType.summaryRevenues:
+      case ReportType.graphicalRevenues:
+      case ReportType.summarySalesMonthly:
+      case ReportType.summarySalesYearly:
+      case ReportType.graphicalSalesMonthly:
+      case ReportType.graphicalSalesYearly:
+        return 'shopping_cart';
+      case ReportType.summaryProfits:
+      case ReportType.graphicalProfits:
+      case ReportType.summaryProfitMonthly:
+      case ReportType.summaryProfitYearly:
+      case ReportType.graphicalProfitMonthly:
+      case ReportType.graphicalProfitYearly:
+        return 'trending_up';
+      case ReportType.summaryTurnovers:
+      case ReportType.graphicalTurnovers:
+        return 'inventory_2';
+      case ReportType.summaryMargins:
+      case ReportType.graphicalMargins:
+        return 'trending_up';
+      case ReportType.summaryTakings:
+      case ReportType.graphicalTakings:
+        return 'category';
+      case ReportType.summaryGains:
+      case ReportType.graphicalGains:
+        return 'trending_up';
     }
   }
 }

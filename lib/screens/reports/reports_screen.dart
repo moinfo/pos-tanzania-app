@@ -40,6 +40,14 @@ class ReportsScreen extends StatelessWidget {
                 isDark: isDark,
                 reports: [
                   _ReportItem(
+                    type: ReportType.summaryRevenues,
+                    permission: PermissionIds.reportsRevenues,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryProfits,
+                    permission: PermissionIds.reportsProfits,
+                  ),
+                  _ReportItem(
                     type: ReportType.summarySales,
                     permission: PermissionIds.reportsSales,
                   ),
@@ -48,8 +56,24 @@ class ReportsScreen extends StatelessWidget {
                     permission: PermissionIds.reportsItems,
                   ),
                   _ReportItem(
+                    type: ReportType.summaryTurnovers,
+                    permission: PermissionIds.reportsTurnovers,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryMargins,
+                    permission: PermissionIds.reportsMargins,
+                  ),
+                  _ReportItem(
                     type: ReportType.summaryCategories,
                     permission: PermissionIds.reportsCategories,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryTakings,
+                    permission: PermissionIds.reportsTakings,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryGains,
+                    permission: PermissionIds.reportsGains,
                   ),
                   _ReportItem(
                     type: ReportType.summaryCustomers,
@@ -76,8 +100,28 @@ class ReportsScreen extends StatelessWidget {
                     permission: PermissionIds.reportsTaxes,
                   ),
                   _ReportItem(
+                    type: ReportType.summarySalesTaxes,
+                    permission: PermissionIds.reportsSalesTaxes,
+                  ),
+                  _ReportItem(
                     type: ReportType.summarySuppliers,
                     permission: PermissionIds.reportsSuppliers,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summarySalesMonthly,
+                    permission: PermissionIds.reportsMonthly,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryProfitMonthly,
+                    permission: PermissionIds.reportsMonths,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summarySalesYearly,
+                    permission: PermissionIds.reportsYearly,
+                  ),
+                  _ReportItem(
+                    type: ReportType.summaryProfitYearly,
+                    permission: PermissionIds.reportsAnnuals,
                   ),
                 ],
               ),
@@ -141,6 +185,14 @@ class ReportsScreen extends StatelessWidget {
                 isDark: isDark,
                 reports: [
                   _ReportItem(
+                    type: ReportType.graphicalRevenues,
+                    permission: PermissionIds.reportsRevenues,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalProfits,
+                    permission: PermissionIds.reportsProfits,
+                  ),
+                  _ReportItem(
                     type: ReportType.graphicalSales,
                     permission: PermissionIds.reportsSales,
                   ),
@@ -149,8 +201,72 @@ class ReportsScreen extends StatelessWidget {
                     permission: PermissionIds.reportsItems,
                   ),
                   _ReportItem(
+                    type: ReportType.graphicalTurnovers,
+                    permission: PermissionIds.reportsTurnovers,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalMargins,
+                    permission: PermissionIds.reportsMargins,
+                  ),
+                  _ReportItem(
                     type: ReportType.graphicalCategories,
                     permission: PermissionIds.reportsCategories,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalTakings,
+                    permission: PermissionIds.reportsTakings,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalGains,
+                    permission: PermissionIds.reportsGains,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalCustomers,
+                    permission: PermissionIds.reportsCustomers,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalEmployees,
+                    permission: PermissionIds.reportsEmployees,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalPayments,
+                    permission: PermissionIds.reportsPayments,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalExpenses,
+                    permission: PermissionIds.reports,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalDiscounts,
+                    permission: PermissionIds.reportsDiscounts,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalTaxes,
+                    permission: PermissionIds.reportsTaxes,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalSalesTaxes,
+                    permission: PermissionIds.reportsSalesTaxes,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalSuppliers,
+                    permission: PermissionIds.reportsSuppliers,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalSalesMonthly,
+                    permission: PermissionIds.reportsMonthly,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalProfitMonthly,
+                    permission: PermissionIds.reportsMonths,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalSalesYearly,
+                    permission: PermissionIds.reportsYearly,
+                  ),
+                  _ReportItem(
+                    type: ReportType.graphicalProfitYearly,
+                    permission: PermissionIds.reportsAnnuals,
                   ),
                 ],
               ),
@@ -317,6 +433,8 @@ class ReportsScreen extends StatelessWidget {
         return Icons.inventory;
       case 'warning':
         return Icons.warning;
+      case 'trending_up':
+        return Icons.trending_up;
       default:
         return Icons.assessment;
     }

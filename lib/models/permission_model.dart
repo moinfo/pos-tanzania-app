@@ -558,6 +558,24 @@ class PermissionIds {
   static const String reportsTaxes = 'reports_taxes';
   static const String reportsCategories = 'reports_categories';
   static const String reportsPayments = 'reports_payments';
+  // reportsSales (above) actually gates web's broader "Transactions" report
+  // (summary_sales/detailed_sales on both web and this mobile API) -- these
+  // are the real, narrower Sales/Profit-focused reports, each its own
+  // permission on web.
+  static const String reportsSalesTaxes = 'reports_sales_taxes';
+  static const String reportsRevenues = 'reports_revenues'; // the real "Sales" report
+  static const String reportsProfits = 'reports_profits';
+  static const String reportsTurnovers = 'reports_turnovers'; // "Item Sales"
+  static const String reportsMargins = 'reports_margins'; // "Item Profit"
+  static const String reportsTakings = 'reports_takings'; // "Category Sales"
+  static const String reportsGains = 'reports_gains'; // "Category Profit"
+  // Fixed-granularity Sales/Profit x Monthly/Yearly views -- same underlying
+  // revenues/profits data as above, just a forced week/month bucketing. See
+  // api/Reports.php's summary_sales_monthly/yearly, summary_profit_monthly/yearly.
+  static const String reportsMonthly = 'reports_monthly'; // Sales - Monthly
+  static const String reportsYearly = 'reports_yearly'; // Sales - Yearly
+  static const String reportsMonths = 'reports_months'; // Profit - Monthly
+  static const String reportsAnnuals = 'reports_annuals'; // Profit - Yearly
 
   // Stock Tracking sub-permissions (uses items_stock permission)
   static const String stockTracking = 'items_stock';
