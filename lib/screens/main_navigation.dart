@@ -66,6 +66,7 @@ import 'shops_screen.dart';
 import 'transfer_screen.dart';
 import 'discount_requests_screen.dart';
 import 'item_approvals_screen.dart';
+import 'credit_sale_approvals_screen.dart';
 import 'transfer_approvals_screen.dart';
 import 'notifications_screen.dart';
 import '../main.dart' show handlePushTap;
@@ -102,6 +103,12 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   // menu section from item approvals.
   int _pendingTransferApprovals = 0;
 
+  // Credit sales queued by the tenant's opt-in "require approval for credit
+  // sales" setting, waiting for this user to approve. Same "0 means nothing
+  // to show" contract as _pendingApprovals, own counter since it is a
+  // distinct grant (sales_approve_credit) and menu section.
+  int _pendingCreditSaleApprovals = 0;
+
   /// Unread notifications, shown on the bell in the app bar.
   int _unreadNotifications = 0;
 
@@ -122,6 +129,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshPendingApprovals();
       _refreshPendingTransferApprovals();
+      _refreshPendingCreditSaleApprovals();
       _refreshNotificationCount();
     });
   }
@@ -142,6 +150,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       _refreshPermissions();
       _refreshPendingApprovals();
       _refreshPendingTransferApprovals();
+      _refreshPendingCreditSaleApprovals();
       _refreshNotificationCount();
     }
   }
@@ -233,6 +242,32 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
         response.data != null &&
         response.data != _pendingTransferApprovals) {
       setState(() => _pendingTransferApprovals = response.data!);
+    }
+  }
+
+  /// Pull the count of credit sales awaiting approval. Same demand-driven
+  /// cadence and "keep last known count on failure" behaviour as
+  /// _refreshPendingApprovals, for the same reasons -- see its doc comment.
+  Future<void> _refreshPendingCreditSaleApprovals() async {
+    if (!mounted) return;
+    final authProvider = context.read<AuthProvider>();
+    final permissionProvider = context.read<PermissionProvider>();
+
+    if (!authProvider.isAuthenticated ||
+        !permissionProvider.hasPermission(PermissionIds.salesApproveCredit)) {
+      if (mounted && _pendingCreditSaleApprovals != 0) {
+        setState(() => _pendingCreditSaleApprovals = 0);
+      }
+      return;
+    }
+
+    final response = await ApiService().getCreditSalesPendingCount();
+    if (!mounted) return;
+
+    if (response.isSuccess &&
+        response.data != null &&
+        response.data != _pendingCreditSaleApprovals) {
+      setState(() => _pendingCreditSaleApprovals = response.data!);
     }
   }
 
@@ -1356,10 +1391,19 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                 PermissionIds.sales,
                 PermissionIds.salesSuspended,
                 PermissionIds.salesHistory,
+                PermissionIds.salesApproveCredit,
               ],
               child: ExpansionTile(
               leading: Icon(Icons.point_of_sale, color: AppColors.brandPrimary),
-              title: const Text('Sales'),
+              title: Row(
+                children: [
+                  const Text('Sales'),
+                  if (_pendingCreditSaleApprovals > 0) ...[
+                    const SizedBox(width: 8),
+                    _buildCountBadge(_pendingCreditSaleApprovals),
+                  ],
+                ],
+              ),
               childrenPadding: const EdgeInsets.only(left: 16),
               children: [
                 // New Sales
@@ -1410,6 +1454,30 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                         context,
                         MaterialPageRoute(builder: (_) => const SuspendedSalesScreen()),
                       );
+                    },
+                  ),
+                ),
+                // Credit Sale Approvals - only approvers see it (same
+                // "queue would be empty and unusable for them" reasoning as
+                // Item Approvals). Only shows up at all when the tenant has
+                // "require approval for credit sales" switched on.
+                PermissionWrapper(
+                  permissionId: PermissionIds.salesApproveCredit,
+                  child: ListTile(
+                    leading: const Icon(Icons.fact_check_outlined,
+                        color: AppColors.warning),
+                    title: const Text('Credit Sale Approvals'),
+                    trailing: _pendingCreditSaleApprovals > 0
+                        ? _buildCountBadge(_pendingCreditSaleApprovals)
+                        : null,
+                    onTap: () async {
+                      Navigator.pop(context);
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const CreditSaleApprovalsScreen()),
+                      );
+                      _refreshPendingCreditSaleApprovals();
                     },
                   ),
                 ),

@@ -1328,6 +1328,29 @@ class PdfService {
                 ),
                 pw.SizedBox(height: 24),
 
+                // A sale queued by the tenant's credit-sale approval setting
+                // isn't final yet -- make that obvious on the printed copy
+                // rather than letting it read as an ordinary completed sale.
+                if (sale.pendingApproval) ...[
+                  pw.Container(
+                    width: double.infinity,
+                    padding: const pw.EdgeInsets.symmetric(vertical: 10),
+                    color: PdfColors.orange100,
+                    child: pw.Center(
+                      child: pw.Text(
+                        'PENDING APPROVAL — NOT YET FINAL',
+                        style: pw.TextStyle(
+                          fontSize: 16,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.orange900,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  pw.SizedBox(height: 16),
+                ],
+
                 // Sale Info
                 _buildSaleReceiptInfo(sale, dateFormat),
                 pw.SizedBox(height: 24),

@@ -240,6 +240,11 @@ class PermissionIds {
   static const String salesTransactionDate = 'sales_transaction_date';
   static const String salesKiwangwa = 'sales_KIWANGWA';
   static const String salesBagamoyo = 'sales_BAGAMOYO';
+  // Approver for credit sales queued by the tenant's opt-in "require
+  // approval for credit sales" setting (see APPROVALS_MODULE.md on the
+  // backend). Employees without this grant just see their credit sale sit
+  // as pending_approval=true instead of posting normally.
+  static const String salesApproveCredit = 'sales_approve_credit';
 
   // Receivings sub-permissions
   static const String receivingsAdd = 'receivings_add';

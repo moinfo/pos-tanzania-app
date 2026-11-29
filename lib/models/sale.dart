@@ -16,6 +16,12 @@ class Sale {
   final List<SaleItem>? items;
   final List<SalePayment>? payments;
   final bool? hasOfferItems; // True if sale has quantity offer free items
+  // True when api/Sales::create queued this as PENDING_APPROVAL (sale_status
+  // 3) rather than completing it -- the tenant has "require approval for
+  // credit sales" on and this one is over the free limit. Stock already
+  // left, but it isn't counted anywhere until an approver (sales_approve_credit)
+  // approves or rejects it. See Credit_approvals API / CreditSaleApprovalsScreen.
+  final bool pendingApproval;
 
   Sale({
     this.saleId,
@@ -35,6 +41,7 @@ class Sale {
     this.items,
     this.payments,
     this.hasOfferItems,
+    this.pendingApproval = false,
   });
 
   factory Sale.fromJson(Map<String, dynamic> json) {
@@ -60,6 +67,7 @@ class Sale {
           ? (json['payments'] as List).map((p) => SalePayment.fromJson(p)).toList()
           : null,
       hasOfferItems: json['has_offer_items'] == true,
+      pendingApproval: json['pending_approval'] == true,
     );
   }
 

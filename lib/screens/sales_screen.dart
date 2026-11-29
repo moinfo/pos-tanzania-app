@@ -408,9 +408,13 @@ class _SalesScreenState extends State<SalesScreen> {
       builder: (context) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.check_circle, color: AppColors.success, size: 32),
+            Icon(
+              sale.pendingApproval ? Icons.hourglass_top : Icons.check_circle,
+              color: sale.pendingApproval ? AppColors.warning : AppColors.success,
+              size: 32,
+            ),
             const SizedBox(width: 12),
-            const Text('Sale Completed!'),
+            Text(sale.pendingApproval ? 'Sent for Approval' : 'Sale Completed!'),
           ],
         ),
         content: Column(
@@ -418,7 +422,9 @@ class _SalesScreenState extends State<SalesScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Sale #${sale.saleId} has been completed successfully.',
+              sale.pendingApproval
+                  ? 'Sale #${sale.saleId} needs an approver before it counts as paid. Stock has already been deducted.'
+                  : 'Sale #${sale.saleId} has been completed successfully.',
               style: const TextStyle(fontSize: 16),
             ),
             const SizedBox(height: 16),

@@ -18,6 +18,7 @@ import '../models/contract_extras.dart';
 import '../models/discount_request.dart';
 import '../models/item_approval.dart';
 import '../models/transfer_approval.dart';
+import '../models/credit_sale_approval.dart';
 import '../models/bulk_result.dart';
 import '../models/cash_movement.dart';
 import '../models/app_notification.dart';
@@ -8739,6 +8740,96 @@ class ApiService {
         response,
         (data) => BulkResult.fromJson(data),
       );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  // ============================================================================
+  // CREDIT SALE APPROVALS (credit sales awaiting an approver)
+  // Backend: application/controllers/api/Credit_approvals.php
+  // Opt-in per tenant ("require approval for credit sales"); sales/create
+  // already returns pending_approval on the sale it just created -- these
+  // endpoints are only for the approver's queue.
+  // ============================================================================
+
+  /// Pending count for the menu badge. Only non-null when this user holds
+  /// sales_approve_credit -- the endpoint 403s otherwise, same contract as
+  /// getItemApprovalsPendingCount.
+  Future<ApiResponse<int>> getCreditSalesPendingCount() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/credit_approvals/pending_count'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<int>(
+        response,
+        (data) => data['credit_sales'] is int
+            ? data['credit_sales']
+            : int.tryParse(data['credit_sales']?.toString() ?? '') ?? 0,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Credit sales waiting for approval. The response already carries
+  /// everything there is to show (customer, amount, items, comment) -- no
+  /// separate per-row detail call, unlike item approvals' diffs.
+  Future<ApiResponse<List<CreditSaleApproval>>> getPendingCreditSales() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/credit_approvals/sales'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<List<CreditSaleApproval>>(
+        response,
+        (data) => ((data['sales'] as List?) ?? [])
+            .map((r) => CreditSaleApproval.fromJson(r as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Approve one or more pending credit sales -- posts them for real (stock
+  /// already left at creation time, this just lifts PENDING_APPROVAL).
+  Future<ApiResponse<Map<String, dynamic>>> approveCreditSales(
+      List<int> saleIds) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/credit_approvals/sales_approve'),
+        headers: await _getHeaders(),
+        body: json.encode({'ids': saleIds}),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Reject one or more pending credit sales. The server returns the stock
+  /// that was deducted at creation time; `reason` is optional and applied to
+  /// every id in the batch.
+  Future<ApiResponse<Map<String, dynamic>>> rejectCreditSales(
+    List<int> saleIds, {
+    String? reason,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/credit_approvals/sales_reject'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          'ids': saleIds,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        }),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
     } catch (e) {
       return ApiResponse.error(message: 'Connection error: $e');
     }
