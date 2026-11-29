@@ -304,10 +304,22 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       if (response.isSuccess) {
         if (mounted) {
           receivingProvider.clearCart();
+          // Tenant's "require approval for receivings" setting may have
+          // staged this instead of applying it -- stock is still what it
+          // was until an approver acts, so say so rather than claiming the
+          // receiving is already posted (api/Receivings.php sends this on a
+          // normal 2xx/202 body, not as a bare pending echo, so it's read
+          // here rather than via ApiResponse.isPending -- see api_service's
+          // _handleResponse for why).
+          final pendingApproval = response.data?['pending_approval'] == true;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Receiving created successfully!'),
-              backgroundColor: AppColors.success,
+              content: Text(pendingApproval
+                  ? response.message
+                  : 'Receiving created successfully!'),
+              backgroundColor:
+                  pendingApproval ? Colors.orange.shade800 : AppColors.success,
+              duration: Duration(seconds: pendingApproval ? 5 : 4),
             ),
           );
           Navigator.pop(context, true);

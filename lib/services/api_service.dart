@@ -19,6 +19,7 @@ import '../models/discount_request.dart';
 import '../models/item_approval.dart';
 import '../models/transfer_approval.dart';
 import '../models/credit_sale_approval.dart';
+import '../models/receiving_approval.dart';
 import '../models/debt_payment_approval.dart';
 import '../models/bulk_result.dart';
 import '../models/cash_movement.dart';
@@ -308,6 +309,15 @@ class ApiService {
         // echoes back what was submitted rather than a saved record, so
         // parsing it as the real object would hand callers a hollow model
         // and report a change that never happened.
+        //
+        // NOTE: only 'pending' is handled generically here. Credits.php and
+        // Receivings.php instead send 'pending_approval' alongside a normal
+        // 2xx/data body (not a bare echo) -- those callers (customer_credit_
+        // screen.dart, new_receiving_screen.dart) read data['pending_approval']
+        // themselves from a successful response rather than relying on this
+        // generic branch, so adding 'pending_approval' here would wrongly
+        // turn their already-successful, data-bearing response into an
+        // isSuccess:false/data:null one.
         if (data is Map && data['pending'] == true) {
           return ApiResponse<T>.pending(
             message: jsonResponse['message'] ?? 'Submitted for approval',
@@ -8912,6 +8922,129 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse('$baseUrlSync/credit_approvals/payments_reject'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          'ids': ids,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        }),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  // ============================================================================
+  // RECEIVING APPROVALS (receivings queued by the tenant's opt-in "require
+  // approval for receivings" setting, awaiting an approver)
+  // Backend: application/controllers/api/Receiving_approvals.php
+  // Unlike credit sales/debt payments, nothing has been applied yet here --
+  // stock only moves once an approver acts (see Receiving_change_lib).
+  // ============================================================================
+
+  /// Pending count for the menu badge. Only non-null when this user holds
+  /// receivings_approve -- same contract as getCreditSalesPendingCount.
+  Future<ApiResponse<int>> getReceivingApprovalsPendingCount() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/receiving_approvals/pending_count'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<int>(
+        response,
+        (data) => data['pending_count'] is int
+            ? data['pending_count']
+            : int.tryParse(data['pending_count']?.toString() ?? '') ?? 0,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Receivings waiting for approval. The response already carries every
+  /// line item -- no separate per-row detail call.
+  Future<ApiResponse<List<ReceivingApproval>>> getPendingReceivingApprovals() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/receiving_approvals'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<List<ReceivingApproval>>(
+        response,
+        (data) => ((data['requests'] as List?) ?? [])
+            .map((r) => ReceivingApproval.fromJson(r as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Approve a single pending receiving -- this is what actually updates
+  /// stock; nothing happened at submission time.
+  Future<ApiResponse<Map<String, dynamic>>> approveReceiving(
+      int requestId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/receiving_approvals/approve/$requestId'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Reject a single pending receiving. `reason` is optional.
+  Future<ApiResponse<Map<String, dynamic>>> rejectReceiving(
+    int requestId, {
+    String? reason,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/receiving_approvals/reject/$requestId'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        }),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Approve several pending receivings in one call -- needs the separate
+  /// receivings_bulk_approve grant on top of receivings_approve.
+  Future<ApiResponse<Map<String, dynamic>>> approveReceivingsBulk(
+      List<int> ids) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/receiving_approvals/approve_bulk'),
+        headers: await _getHeaders(),
+        body: json.encode({'ids': ids}),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Reject several pending receivings in one call. `reason` is optional
+  /// and applied to every id in the batch.
+  Future<ApiResponse<Map<String, dynamic>>> rejectReceivingsBulk(
+    List<int> ids, {
+    String? reason,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/receiving_approvals/reject_bulk'),
         headers: await _getHeaders(),
         body: json.encode({
           'ids': ids,

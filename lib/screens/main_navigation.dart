@@ -67,6 +67,7 @@ import 'transfer_screen.dart';
 import 'discount_requests_screen.dart';
 import 'item_approvals_screen.dart';
 import 'credit_sale_approvals_screen.dart';
+import 'receiving_approvals_screen.dart';
 import 'debt_payment_approvals_screen.dart';
 import 'transfer_approvals_screen.dart';
 import 'notifications_screen.dart';
@@ -116,6 +117,12 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   // since it is a distinct grant (credits_approve_payment) and menu section.
   int _pendingDebtPaymentApprovals = 0;
 
+  // Receivings queued by the tenant's opt-in "require approval for
+  // receivings" setting, waiting for this user to approve. Same "0 means
+  // nothing to show" contract as the others, own counter since it is a
+  // distinct grant (receivings_approve) and menu section.
+  int _pendingReceivingApprovals = 0;
+
   /// Unread notifications, shown on the bell in the app bar.
   int _unreadNotifications = 0;
 
@@ -138,6 +145,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       _refreshPendingTransferApprovals();
       _refreshPendingCreditSaleApprovals();
       _refreshPendingDebtPaymentApprovals();
+      _refreshPendingReceivingApprovals();
       _refreshNotificationCount();
     });
   }
@@ -160,6 +168,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       _refreshPendingTransferApprovals();
       _refreshPendingCreditSaleApprovals();
       _refreshPendingDebtPaymentApprovals();
+      _refreshPendingReceivingApprovals();
       _refreshNotificationCount();
     }
   }
@@ -303,6 +312,32 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
         response.data != null &&
         response.data != _pendingDebtPaymentApprovals) {
       setState(() => _pendingDebtPaymentApprovals = response.data!);
+    }
+  }
+
+  /// Pull the count of receivings awaiting approval. Same demand-driven
+  /// cadence and "keep last known count on failure" behaviour as
+  /// _refreshPendingApprovals, for the same reasons -- see its doc comment.
+  Future<void> _refreshPendingReceivingApprovals() async {
+    if (!mounted) return;
+    final authProvider = context.read<AuthProvider>();
+    final permissionProvider = context.read<PermissionProvider>();
+
+    if (!authProvider.isAuthenticated ||
+        !permissionProvider.hasPermission(PermissionIds.receivingsApprove)) {
+      if (mounted && _pendingReceivingApprovals != 0) {
+        setState(() => _pendingReceivingApprovals = 0);
+      }
+      return;
+    }
+
+    final response = await ApiService().getReceivingApprovalsPendingCount();
+    if (!mounted) return;
+
+    if (response.isSuccess &&
+        response.data != null &&
+        response.data != _pendingReceivingApprovals) {
+      setState(() => _pendingReceivingApprovals = response.data!);
     }
   }
 
@@ -1598,19 +1633,66 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
               ],
             ),
             ),
-            // 4. Receivings - requires receivings permission
+            // 4. Receivings — hidden entirely when the user has no
+            // receivings access at all (same "hide, don't just disable"
+            // reasoning as the Sales menu above).
             PermissionWrapper(
-              permissionId: PermissionIds.receivings,
-              child: ListTile(
+              anyPermissions: const [
+                PermissionIds.receivings,
+                PermissionIds.receivingsApprove,
+              ],
+              child: ExpansionTile(
                 leading: Icon(Icons.inventory, color: AppColors.brandPrimary),
-                title: const Text('Receivings'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ReceivingsListScreen()),
-                  );
-                },
+                title: Row(
+                  children: [
+                    const Text('Receivings'),
+                    if (_pendingReceivingApprovals > 0) ...[
+                      const SizedBox(width: 8),
+                      _buildCountBadge(_pendingReceivingApprovals),
+                    ],
+                  ],
+                ),
+                childrenPadding: const EdgeInsets.only(left: 16),
+                children: [
+                  PermissionWrapper(
+                    permissionId: PermissionIds.receivings,
+                    child: ListTile(
+                      leading: Icon(Icons.inventory, color: AppColors.brandPrimary),
+                      title: const Text('Receivings'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ReceivingsListScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  // Receiving Approvals - only approvers see it (same
+                  // "queue would be empty and unusable for them" reasoning as
+                  // Credit Sale Approvals). Only shows up at all when the
+                  // tenant has "require approval for receivings" switched on.
+                  PermissionWrapper(
+                    permissionId: PermissionIds.receivingsApprove,
+                    child: ListTile(
+                      leading: const Icon(Icons.fact_check_outlined,
+                          color: AppColors.warning),
+                      title: const Text('Receiving Approvals'),
+                      trailing: _pendingReceivingApprovals > 0
+                          ? _buildCountBadge(_pendingReceivingApprovals)
+                          : null,
+                      onTap: () async {
+                        Navigator.pop(context);
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const ReceivingApprovalsScreen()),
+                        );
+                        _refreshPendingReceivingApprovals();
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
             // 5. Cash Submit - requires cash_submit module permission (hidden for Leruma)

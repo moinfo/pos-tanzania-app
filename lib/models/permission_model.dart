@@ -261,6 +261,13 @@ class PermissionIds {
   static const String receivingsStock = 'receivings_stock';
   static const String receivingsKiwangwa = 'receivings_KIWANGWA';
   static const String receivingsBagamoyo = 'receivings_BAGAMOYO';
+  // Approver for receivings queued by the tenant's opt-in "require approval
+  // for receivings" setting. Employees without this grant just see their
+  // receiving sit as pending_approval=true instead of touching stock.
+  static const String receivingsApprove = 'receivings_approve';
+  // Needed in addition to receivingsApprove to approve/reject more than one
+  // receiving at a time (application/controllers/api/Receiving_approvals.php).
+  static const String receivingsBulkApprove = 'receivings_bulk_approve';
 
   // Customers sub-permissions
   static const String customersView = 'customers_view';
