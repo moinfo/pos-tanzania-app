@@ -1624,46 +1624,111 @@ class _SalesScreenState extends State<SalesScreen> {
                             locationName = 'Total';
                           }
 
+                          // Stock reads as a plain fact at a glance, not a
+                          // sentence to parse mid-sale: a quiet dot + count,
+                          // tinted so "out" and "low" are obvious without
+                          // reading the number.
+                          final isOut = stockQty <= 0;
+                          final isLow = !isOut && stockQty < 5;
+                          final stockColor = isOut
+                              ? AppColors.error
+                              : isLow
+                                  ? AppColors.warning
+                                  : (isDark ? Colors.grey.shade500 : Colors.grey.shade600);
+
                           return Card(
                             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                             color: isDark ? AppColors.darkCard : Colors.white,
                             elevation: isDark ? 2 : 1,
-                            child: ListTile(
-                              title: Row(
-                                children: [
-                                  if (item.isVerified) ...[
-                                    const Icon(Icons.verified,
-                                        size: 15, color: AppColors.success),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      item.name,
-                                      style: TextStyle(
-                                        color: isDark
-                                            ? Colors.white
-                                            : Colors.black87,
-                                        fontWeight: FontWeight.w500,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: isOut ? null : () => _addItemToCart(item),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              if (item.isVerified) ...[
+                                                const Icon(Icons.verified,
+                                                    size: 14, color: AppColors.success),
+                                                const SizedBox(width: 4),
+                                              ],
+                                              Flexible(
+                                                child: Text(
+                                                  item.name,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  maxLines: 2,
+                                                  style: TextStyle(
+                                                    color: isDark ? Colors.white : Colors.black87,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 15,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 6,
+                                                height: 6,
+                                                decoration: BoxDecoration(
+                                                    color: stockColor, shape: BoxShape.circle),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Text(
+                                                isOut
+                                                    ? 'Out of stock'
+                                                    : '${stockQty.toStringAsFixed(0)} in stock · $locationName',
+                                                style: TextStyle(
+                                                  color: stockColor,
+                                                  fontSize: 12,
+                                                  fontWeight:
+                                                      isOut || isLow ? FontWeight.w600 : FontWeight.normal,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Text(
-                                'Stock: ${stockQty.toStringAsFixed(0)} ($locationName) | Price: ${_currencyFormat.format(item.unitPrice)} TSh',
-                                style: TextStyle(
-                                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                                  fontSize: 13,
+                                    const SizedBox(width: 10),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          _currencyFormat.format(item.unitPrice),
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.bold,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                            color: isDark ? AppColors.primary.withValues(alpha: 0.9) : AppColors.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: isOut
+                                                ? Colors.grey.shade400
+                                                : AppColors.primary,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(Icons.add,
+                                              color: Colors.white, size: 20),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
-                              trailing: IconButton(
-                                icon: Icon(
-                                  Icons.add_shopping_cart,
-                                  color: isDark ? AppColors.primary.withValues(alpha: 0.8) : AppColors.primary,
-                                ),
-                                onPressed: () => _addItemToCart(item),
-                              ),
-                              onTap: () => _addItemToCart(item),
                             ),
                           );
                         },
@@ -3164,53 +3229,114 @@ class _PaymentDialogState extends State<PaymentDialog> {
     return null; // Valid
   }
 
+  /// (icon, label, value) for every payment method this tenant/customer
+  /// currently qualifies for -- single-tap chips read and select faster
+  /// mid-sale than opening a dropdown, picking, and closing it.
+  List<(IconData, String, String)> _availableMethods({
+    required bool hasNfcPaymentPermission,
+    required bool hasNfcCard,
+  }) {
+    final clientId = ApiService.currentClient?.id;
+    return [
+      (Icons.payments_outlined, 'Cash', 'Cash'),
+      (Icons.credit_card, 'Credit Card', 'Credit Card'),
+      if (clientId != 'leruma' && clientId != 'sada')
+        (Icons.phone_android, 'Lipa Namba', 'LIPA NAMBA'),
+      if (clientId != 'leruma' &&
+          hasNfcCard &&
+          hasNfcPaymentPermission &&
+          (_nfcCardBalance != null || widget.customer != null))
+        (Icons.nfc, 'NFC Card', 'NFC Card'),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final permissionProvider = context.watch<PermissionProvider>();
     final hasNfcPaymentPermission = permissionProvider.hasPermission(PermissionIds.nfcPayment);
     final hasNfcCard = ApiService.currentClient?.features.hasNfcCard ?? false;
+    final due = widget.maxAmount ?? widget.total;
 
     return AlertDialog(
       title: const Text('Payment'),
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DropdownButtonFormField<String>(
-              value: _paymentMethod,
-              decoration: const InputDecoration(labelText: 'Payment Method'),
-              items: [
-                const DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                const DropdownMenuItem(value: 'Credit Card', child: Text('Credit Card')),
-                // LIPA NAMBA - hidden for Leruma and SADA
-                if (ApiService.currentClient?.id != 'leruma' && ApiService.currentClient?.id != 'sada')
-                  const DropdownMenuItem(value: 'LIPA NAMBA', child: Text('LIPA NAMBA')),
-                // NFC Card payment - requires hasNfcCard feature, hidden for Leruma
-                if (ApiService.currentClient?.id != 'leruma' && hasNfcCard && hasNfcPaymentPermission && (_nfcCardBalance != null || widget.customer != null))
-                  const DropdownMenuItem(
-                    value: 'NFC Card',
-                    child: Row(
-                      children: [
-                        Icon(Icons.nfc, size: 18),
-                        SizedBox(width: 8),
-                        Text('NFC Card'),
-                      ],
+            // The one figure a cashier needs to confirm before typing
+            // anything -- large and unmissable, not buried in a form field.
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.08),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                children: [
+                  Text('Amount due',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.grey.shade400 : Colors.grey.shade700)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_currencyFormat.format(due)} TSh',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: AppColors.primary,
                     ),
                   ),
-              ],
-              onChanged: (value) {
-                debugPrint('💳 Payment method changed to: $value');
-                debugPrint('💳 Customer: ${widget.customer?.displayName ?? "NULL"}');
-                debugPrint('💳 NFC Card Balance: ${_nfcCardBalance?.balance ?? "NULL"}');
-                debugPrint('💳 NFC Payment Enabled: ${_nfcCardBalance?.nfcPaymentEnabled ?? "NULL"}');
-                debugPrint('💳 NFC Error: $_nfcError');
-                setState(() => _paymentMethod = value!);
-              },
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _availableMethods(
+                hasNfcPaymentPermission: hasNfcPaymentPermission,
+                hasNfcCard: hasNfcCard,
+              ).map((m) {
+                final (icon, label, value) = m;
+                final selected = _paymentMethod == value;
+                return ChoiceChip(
+                  selected: selected,
+                  onSelected: (_) {
+                    debugPrint('💳 Payment method changed to: $value');
+                    setState(() => _paymentMethod = value);
+                  },
+                  avatar: Icon(icon,
+                      size: 18, color: selected ? Colors.white : AppColors.primary),
+                  label: Text(label),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                  ),
+                  selectedColor: AppColors.primary,
+                  backgroundColor: isDark ? AppColors.darkCard : Colors.grey.shade100,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(
+                        color: selected ? AppColors.primary : Colors.transparent),
+                  ),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _amountController,
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(decimal: false),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
               decoration: const InputDecoration(
                 labelText: 'Amount',
                 suffixText: 'TSh',
@@ -3223,36 +3349,59 @@ class _PaymentDialogState extends State<PaymentDialog> {
             ),
             _buildCreditInfo(),
             _buildNfcCardInfo(),
+            const SizedBox(height: 8),
           ],
         ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: () {
-            final validationError = _validatePayment();
-            if (validationError != null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(validationError),
-                  backgroundColor: AppColors.error,
-                  duration: const Duration(seconds: 4),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-              );
-              return;
-            }
+                child: const Text('Cancel'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () {
+                  final validationError = _validatePayment();
+                  if (validationError != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(validationError),
+                        backgroundColor: AppColors.error,
+                        duration: const Duration(seconds: 4),
+                      ),
+                    );
+                    return;
+                  }
 
-            final amount = double.tryParse(_amountController.text) ?? 0;
-            Navigator.pop(context,
-              SalePayment(paymentType: _paymentMethod, amount: amount),
-            );
-          },
-          child: const Text('Add Payment'),
+                  final amount = double.tryParse(_amountController.text) ?? 0;
+                  Navigator.pop(
+                    context,
+                    SalePayment(paymentType: _paymentMethod, amount: amount),
+                  );
+                },
+                child: const Text('Add Payment',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
         ),
       ],
+      buttonPadding: EdgeInsets.zero,
     );
   }
 }
