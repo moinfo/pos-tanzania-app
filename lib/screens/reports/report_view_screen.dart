@@ -37,9 +37,39 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   @override
   void initState() {
     super.initState();
+
+    // Yearly/Monthly reports are grouped server-side by month/week
+    // (api/Reports.php's summary_sales_yearly/profit_yearly force month
+    // granularity, summary_sales_monthly/profit_monthly force week) -- a
+    // one-day default range would only ever show a single bucket, so these
+    // default to the whole current year/month instead.
+    if (_isYearlyReport(widget.reportType)) {
+      final year = DateTime.now().year;
+      _startDate = DateTime(year, 1, 1);
+      _endDate = DateTime(year, 12, 31);
+    } else if (_isMonthlyReport(widget.reportType)) {
+      final now = DateTime.now();
+      _startDate = DateTime(now.year, now.month, 1);
+      _endDate = DateTime(now.year, now.month + 1, 0);
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeLocation();
     });
+  }
+
+  bool _isYearlyReport(ReportType type) {
+    return type == ReportType.summarySalesYearly ||
+        type == ReportType.summaryProfitYearly ||
+        type == ReportType.graphicalSalesYearly ||
+        type == ReportType.graphicalProfitYearly;
+  }
+
+  bool _isMonthlyReport(ReportType type) {
+    return type == ReportType.summarySalesMonthly ||
+        type == ReportType.summaryProfitMonthly ||
+        type == ReportType.graphicalSalesMonthly ||
+        type == ReportType.graphicalProfitMonthly;
   }
 
   Future<void> _initializeLocation() async {
@@ -138,6 +168,144 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     }
   }
 
+  Future<void> _selectDate() async {
+    if (_isYearlyReport(widget.reportType)) {
+      await _selectYear();
+    } else if (_isMonthlyReport(widget.reportType)) {
+      await _selectMonth();
+    } else {
+      await _selectDateRange();
+    }
+  }
+
+  Future<void> _selectYear() async {
+    final isDark = context.read<ThemeProvider>().isDarkMode;
+    final currentYear = DateTime.now().year;
+    final years = List<int>.generate(11, (i) => currentYear - i); // this year back 10
+
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+        title: Text('Select Year',
+            style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
+        children: years.map((year) {
+          final selected = year == _startDate.year;
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, year),
+            child: Row(
+              children: [
+                if (selected)
+                  const Icon(Icons.check, size: 18, color: AppColors.primary)
+                else
+                  const SizedBox(width: 18),
+                const SizedBox(width: 8),
+                Text(
+                  year.toString(),
+                  style: TextStyle(
+                    color: selected
+                        ? AppColors.primary
+                        : (isDark ? AppColors.darkText : AppColors.text),
+                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+
+    if (picked != null) {
+      setState(() {
+        _startDate = DateTime(picked, 1, 1);
+        _endDate = DateTime(picked, 12, 31);
+      });
+      _loadReport();
+    }
+  }
+
+  Future<void> _selectMonth() async {
+    final isDark = context.read<ThemeProvider>().isDarkMode;
+    int selectedMonth = _startDate.month;
+    int selectedYear = _startDate.year;
+    final currentYear = DateTime.now().year;
+    final years = List<int>.generate(6, (i) => currentYear - i);
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    final picked = await showDialog<DateTime>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+          title: Text('Select Month',
+              style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
+          content: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Expanded(
+                child: DropdownButton<int>(
+                  isExpanded: true,
+                  value: selectedMonth,
+                  dropdownColor: isDark ? AppColors.darkSurface : Colors.white,
+                  items: List.generate(12, (i) => i + 1)
+                      .map((m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(monthNames[m - 1],
+                                style: TextStyle(
+                                    color: isDark ? AppColors.darkText : AppColors.text)),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => selectedMonth = value);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              DropdownButton<int>(
+                value: selectedYear,
+                dropdownColor: isDark ? AppColors.darkSurface : Colors.white,
+                items: years
+                    .map((y) => DropdownMenuItem(
+                          value: y,
+                          child: Text(y.toString(),
+                              style: TextStyle(
+                                  color: isDark ? AppColors.darkText : AppColors.text)),
+                        ))
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) setDialogState(() => selectedYear = value);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(context, DateTime(selectedYear, selectedMonth, 1)),
+              child: const Text('Select'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (picked != null) {
+      setState(() {
+        _startDate = DateTime(picked.year, picked.month, 1);
+        _endDate = DateTime(picked.year, picked.month + 1, 0);
+      });
+      _loadReport();
+    }
+  }
+
   Future<void> _selectDateRange() async {
     final isDark = context.read<ThemeProvider>().isDarkMode;
 
@@ -188,11 +356,15 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
-          // Date range selector
+          // Date/month/year selector, depending on the report's granularity
           IconButton(
             icon: const Icon(Icons.date_range),
-            onPressed: _selectDateRange,
-            tooltip: 'Select Date Range',
+            onPressed: _selectDate,
+            tooltip: _isYearlyReport(widget.reportType)
+                ? 'Select Year'
+                : _isMonthlyReport(widget.reportType)
+                    ? 'Select Month'
+                    : 'Select Date Range',
           ),
           // Refresh
           IconButton(
@@ -252,9 +424,13 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              _startDate == _endDate
-                  ? DateFormat('MMMM dd, yyyy').format(_startDate)
-                  : '${DateFormat('MMM dd, yyyy').format(_startDate)} - ${DateFormat('MMM dd, yyyy').format(_endDate)}',
+              _isYearlyReport(widget.reportType)
+                  ? 'Year ${_startDate.year}'
+                  : _isMonthlyReport(widget.reportType)
+                      ? DateFormat('MMMM yyyy').format(_startDate)
+                      : _startDate == _endDate
+                          ? DateFormat('MMMM dd, yyyy').format(_startDate)
+                          : '${DateFormat('MMM dd, yyyy').format(_startDate)} - ${DateFormat('MMM dd, yyyy').format(_endDate)}',
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
@@ -990,9 +1166,13 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: _selectDateRange,
+            onPressed: _selectDate,
             icon: const Icon(Icons.date_range),
-            label: const Text('Change Date Range'),
+            label: Text(_isYearlyReport(widget.reportType)
+                ? 'Change Year'
+                : _isMonthlyReport(widget.reportType)
+                    ? 'Change Month'
+                    : 'Change Date Range'),
           ),
         ],
       ),

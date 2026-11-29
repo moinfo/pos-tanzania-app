@@ -8,12 +8,41 @@ import '../../utils/constants.dart';
 import '../../widgets/glassmorphic_card.dart';
 import 'report_view_screen.dart';
 
-class ReportsScreen extends StatelessWidget {
+class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
+
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      setState(() => _query = _searchController.text.trim().toLowerCase());
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  // Reset each build and accumulated by _buildSection as it filters each
+  // section's cards -- read back at the end of the same children list (list
+  // literals evaluate in order, so every section has already run by then)
+  // to decide whether to show the "no matches" placeholder.
+  int _visibleCount = 0;
 
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<ThemeProvider>().isDarkMode;
+    _visibleCount = 0;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -32,6 +61,9 @@ class ReportsScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildSearchField(isDark),
+              const SizedBox(height: 16),
+
               // Summary Reports Section
               _buildSection(
                 context: context,
@@ -271,8 +303,56 @@ class ReportsScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 24),
+              if (_query.isNotEmpty && _visibleCount == 0)
+                _buildNoResults(isDark),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchField(bool isDark) {
+    return TextField(
+      controller: _searchController,
+      decoration: InputDecoration(
+        hintText: 'Search reports',
+        prefixIcon: const Icon(Icons.search, size: 20),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () => _searchController.clear(),
+              ),
+        filled: true,
+        fillColor: isDark ? AppColors.darkSurface : Colors.white,
+        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNoResults(bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.search_off,
+                size: 40,
+                color: isDark ? AppColors.darkTextLight : Colors.grey[400]),
+            const SizedBox(height: 8),
+            Text(
+              'No reports match "${_searchController.text.trim()}"',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextLight : Colors.grey[600],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -287,15 +367,20 @@ class ReportsScreen extends StatelessWidget {
   }) {
     final permissionProvider = context.read<PermissionProvider>();
 
-    // Filter reports based on permissions
+    // Filter reports based on permissions, then by the search query.
     final availableReports = reports.where((report) {
-      return permissionProvider.hasPermission(report.permission) ||
+      final hasPermission = permissionProvider.hasPermission(report.permission) ||
           permissionProvider.hasModulePermission(report.permission);
+      if (!hasPermission) return false;
+      return _query.isEmpty ||
+          report.type.displayName.toLowerCase().contains(_query);
     }).toList();
 
     if (availableReports.isEmpty) {
       return const SizedBox.shrink();
     }
+
+    _visibleCount += availableReports.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,12 +455,13 @@ class ReportsScreen extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.all(12.0),
+          padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(10),
@@ -383,14 +469,14 @@ class ReportsScreen extends StatelessWidget {
                 child: Icon(
                   _getReportIcon(reportType),
                   color: AppColors.primary,
-                  size: 24,
+                  size: 20,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 reportType.displayName,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: isDark ? AppColors.darkText : AppColors.text,
                 ),
