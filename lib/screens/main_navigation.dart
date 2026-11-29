@@ -6,6 +6,8 @@ import '../providers/permission_provider.dart';
 import '../providers/location_provider.dart';
 import '../models/permission_model.dart';
 import '../services/api_service.dart';
+import '../models/api_response.dart';
+import '../models/app_notification.dart';
 import '../widgets/permission_wrapper.dart';
 import '../utils/constants.dart';
 import 'home_screen.dart';
@@ -193,15 +195,28 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
     if (!mounted) return;
     if (!context.read<AuthProvider>().isAuthenticated) return;
 
-    final response = await ApiService().getUnreadNotificationCount();
+    final apiService = ApiService();
+    final results = await Future.wait([
+      apiService.getUnreadNotificationCount(),
+      // limit: 1 -- only total_unread is needed for the badge, not the
+      // notification bodies the full list carries.
+      apiService.getLinkedNotificationSummary(limit: 1),
+    ]);
     if (!mounted) return;
+
+    final response = results[0] as ApiResponse<int>;
+    final linkedResponse = results[1] as ApiResponse<LinkedNotificationSummary>;
 
     // A failed call keeps the last known count: an absent badge means "all
     // read", and a network blip must not be able to claim that.
-    if (response.isSuccess &&
-        response.data != null &&
-        response.data != _unreadNotifications) {
-      setState(() => _unreadNotifications = response.data!);
+    if (!response.isSuccess || response.data == null) return;
+
+    final linkedUnread = linkedResponse.isSuccess && linkedResponse.data != null
+        ? linkedResponse.data!.totalUnread
+        : 0;
+    final total = response.data! + linkedUnread;
+    if (total != _unreadNotifications) {
+      setState(() => _unreadNotifications = total);
     }
   }
 

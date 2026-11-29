@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
+import '../models/api_response.dart';
 import '../models/app_notification.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
@@ -41,17 +42,43 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _errorMessage = null;
     });
 
-    final response = await _apiService.getNotifications();
+    // Own account + every linked account's notifications, merged into one
+    // timeline -- a linked business's requests (e.g. an approval waiting
+    // there) must show up here without switching to it. The linked call is
+    // best-effort: if it fails (offline, no links), the own-account list
+    // still renders rather than the whole screen failing.
+    final results = await Future.wait([
+      _apiService.getNotifications(),
+      _apiService.getLinkedNotificationSummary(),
+    ]);
     if (!mounted) return;
+
+    final ownResponse = results[0] as ApiResponse<NotificationListResponse>;
+    final linkedResponse =
+        results[1] as ApiResponse<LinkedNotificationSummary>;
+
+    if (!ownResponse.isSuccess || ownResponse.data == null) {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = ownResponse.message;
+      });
+      return;
+    }
+
+    final merged = <AppNotification>[...ownResponse.data!.notifications];
+    var unread = ownResponse.data!.unreadCount;
+    if (linkedResponse.isSuccess && linkedResponse.data != null) {
+      for (final account in linkedResponse.data!.accounts) {
+        merged.addAll(account.notifications);
+      }
+      unread += linkedResponse.data!.totalUnread;
+    }
+    merged.sort((a, b) => (b.createdAt ?? '').compareTo(a.createdAt ?? ''));
 
     setState(() {
       _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _notifications = response.data!.notifications;
-        _unread = response.data!.unreadCount;
-      } else {
-        _errorMessage = response.message;
-      }
+      _notifications = merged;
+      _unread = unread;
     });
   }
 
@@ -72,13 +99,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<void> _open(AppNotification n) async {
     // Mark read first: the tap may navigate away, and the user should not
-    // come back to find it still unread.
+    // come back to find it still unread. A linked account's notification
+    // goes through its own endpoint -- the active session's token has no
+    // access to that account's tenant.
     if (!n.isRead) {
-      await _apiService.markNotificationRead(n.id);
+      if (n.linkedPersonId != null) {
+        await _apiService.markLinkedNotificationRead(n.id, n.linkedPersonId!);
+      } else {
+        await _apiService.markNotificationRead(n.id);
+      }
       if (mounted) _load();
     }
 
-    widget.onOpen?.call(n.type, n.data);
+    // A linked account's notification is informational only for now --
+    // opening it would require switching accounts first (and losing the
+    // current session's in-progress work), so onOpen is only called for the
+    // active account's own notifications.
+    if (n.linkedPersonId == null) {
+      widget.onOpen?.call(n.type, n.data);
+    }
   }
 
   IconData _icon(String type) {
@@ -273,8 +312,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     Text(n.body,
                         style: TextStyle(fontSize: 13, color: subColor)),
                     const SizedBox(height: 5),
-                    Text(_when(n.createdAt),
-                        style: TextStyle(fontSize: 11.5, color: subColor)),
+                    Row(
+                      children: [
+                        Text(_when(n.createdAt),
+                            style: TextStyle(fontSize: 11.5, color: subColor)),
+                        if (n.linkedAccountLabel != null &&
+                            n.linkedAccountLabel!.isNotEmpty) ...[
+                          Text(' · ', style: TextStyle(fontSize: 11.5, color: subColor)),
+                          Flexible(
+                            child: Text(
+                              'via ${n.linkedAccountLabel}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
               ),

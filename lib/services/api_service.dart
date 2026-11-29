@@ -8571,6 +8571,50 @@ class ApiService {
     }
   }
 
+  /// Notifications for every account LINKED to the one currently signed in
+  /// (see Linked Accounts) -- the active token only ever sees its own
+  /// tenant/person, so without this a linked business's notifications (e.g.
+  /// an approval request waiting there) were invisible until switching to
+  /// it. Read-only aggregation; the active session is never touched.
+  Future<ApiResponse<LinkedNotificationSummary>> getLinkedNotificationSummary({
+    int limit = 20,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrlSync/notifications/linked_summary')
+          .replace(queryParameters: {'limit': '$limit'});
+      final response = await http.get(uri, headers: await _getHeaders());
+
+      return _handleResponse<LinkedNotificationSummary>(
+        response,
+        (data) => LinkedNotificationSummary.fromJson(data),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Mark one linked account's notification read without switching to it.
+  /// The server re-verifies the link itself, so personId cannot be used to
+  /// reach an unrelated account.
+  Future<ApiResponse<int>> markLinkedNotificationRead(int id, int personId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/notifications/linked_read/$id'),
+        headers: await _getHeaders(),
+        body: json.encode({'person_id': personId}),
+      );
+
+      return _handleResponse<int>(
+        response,
+        (data) => data['unread_count'] is int
+            ? data['unread_count']
+            : int.tryParse('${data['unread_count']}') ?? 0,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
   /// Tell the server this device may receive push.
   ///
   /// The token identifies a handset, not a person, so the server moves it to
