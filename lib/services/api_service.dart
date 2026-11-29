@@ -5936,12 +5936,19 @@ class ApiService {
   // =====================================================
 
   /// Get customer by NFC card UID
-  Future<ApiResponse<Customer>> getCustomerByCardUid(String cardUid) async {
+  ///
+  /// [locationId] is the selected stock location: the server refuses a card
+  /// whose customer belongs to another location.
+  Future<ApiResponse<Customer>> getCustomerByCardUid(String cardUid,
+      {int? locationId}) async {
     try {
       debugPrint('🔍 Looking up customer by card UID: $cardUid');
 
       final uri = Uri.parse('$baseUrlSync/customer_cards/lookup').replace(
-        queryParameters: {'card_uid': cardUid},
+        queryParameters: {
+          'card_uid': cardUid,
+          if (locationId != null) 'location_id': locationId.toString(),
+        },
       );
 
       final response = await _http.get(uri, headers: await _getHeaders());
@@ -5951,6 +5958,10 @@ class ApiService {
 
         // Handle nested response: {status, data: {success, data: {...}}}
         var rawData = jsonResponse['data'];
+        if (rawData is Map && rawData['success'] == false) {
+          return ApiResponse.error(
+              message: rawData['message']?.toString() ?? 'Card not registered');
+        }
         if (rawData is Map && rawData['data'] != null) {
           // Check if inner success is true
           if (rawData['success'] == true) {

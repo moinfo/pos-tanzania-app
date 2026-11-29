@@ -11,6 +11,9 @@ class NfcScanDialog extends StatefulWidget {
   final String? subtitle;
   final String? expectedCardUid; // If set, validates scanned card matches
 
+  /// Selected stock location, so a customer lookup stays inside it.
+  final int? locationId;
+
   const NfcScanDialog({
     super.key,
     this.lookupCustomer = true,
@@ -18,6 +21,7 @@ class NfcScanDialog extends StatefulWidget {
     this.title,
     this.subtitle,
     this.expectedCardUid,
+    this.locationId,
   });
 
   @override
@@ -81,6 +85,7 @@ class _NfcScanDialogState extends State<NfcScanDialog>
 
     await _nfcService.startScanning(
       lookupCustomer: widget.lookupCustomer,
+      locationId: widget.locationId,
       onResult: (result) {
         if (!mounted) return;
 

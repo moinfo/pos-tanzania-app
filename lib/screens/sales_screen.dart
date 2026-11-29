@@ -4723,7 +4723,11 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
     final result = await showDialog<NfcScanResult>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const NfcScanDialog(lookupCustomer: true),
+      builder: (context) => NfcScanDialog(
+        lookupCustomer: true,
+        locationId:
+            context.read<LocationProvider>().selectedLocation?.locationId,
+      ),
     );
 
     if (result != null && result.success && mounted) {

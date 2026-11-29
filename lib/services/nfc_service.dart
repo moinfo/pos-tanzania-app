@@ -71,6 +71,7 @@ class NfcService {
   Future<void> startScanning({
     required Function(NfcScanResult) onResult,
     bool lookupCustomer = true,
+    int? locationId,
   }) async {
     if (_isScanning) {
       debugPrint('NFC: Already scanning');
@@ -105,8 +106,15 @@ class NfcService {
 
             if (lookupCustomer) {
               // Look up customer by card UID
-              final customer = await getCustomerByCardUid(cardUid);
-              onResult(NfcScanResult.success(cardUid, customer: customer));
+              final response = await _apiService.getCustomerByCardUid(cardUid,
+                  locationId: locationId);
+              if (!response.isSuccess &&
+                  response.message.contains('another stock location')) {
+                onResult(NfcScanResult.error(response.message));
+                return;
+              }
+              onResult(NfcScanResult.success(cardUid,
+                  customer: response.isSuccess ? response.data : null));
             } else {
               onResult(NfcScanResult.success(cardUid));
             }
