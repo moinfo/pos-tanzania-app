@@ -114,7 +114,7 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: ColorScheme.light(
-              primary: AppColors.success,
+              primary: AppColors.primary,
               onPrimary: Colors.white,
               surface: Colors.white,
               onSurface: Colors.black,
@@ -387,7 +387,7 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
       appBar: AppBar(
         title: const Text('Cash Submissions'),
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.success,
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           // Location selector (Come & Save only)
@@ -458,7 +458,7 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             color: isDark
                 ? AppColors.darkSurface
-                : AppColors.success.withOpacity(0.1),
+                : AppColors.primary.withOpacity(0.1),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -475,7 +475,7 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                   icon: const Icon(Icons.edit_calendar, size: 18),
                   label: const Text('Change'),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.success,
+                    foregroundColor: AppColors.primary,
                   ),
                 ),
               ],
@@ -523,7 +523,7 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
         permissionId: PermissionIds.cashSubmitAdd,
         onPressed: _showCreateDialog,
         tooltip: 'Add Cash Submission',
-        backgroundColor: AppColors.success,
+        backgroundColor: AppColors.primary,
         child: const Icon(Icons.add, color: Colors.white),
       ),
       bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),

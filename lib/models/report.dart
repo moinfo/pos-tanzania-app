@@ -49,7 +49,12 @@ class ReportData {
               ?.map((r) => r as Map<String, dynamic>)
               .toList() ??
           [],
-      totals: json['totals'] as Map<String, dynamic>?,
+      // api/Reports.php sends this under 'summary', not 'totals' -- every
+      // non-graphical report uses that key (see _send_report_response()),
+      // so this was silently always null and the table footer fell back to
+      // summing only the current page of rows instead of the true total
+      // across every matching row.
+      totals: json['summary'] as Map<String, dynamic>?,
     );
   }
 }
@@ -196,7 +201,7 @@ class SpecificReportData {
               ?.map((r) => r as Map<String, dynamic>)
               .toList() ??
           [],
-      totals: json['totals'] as Map<String, dynamic>?,
+      totals: json['summary'] as Map<String, dynamic>?,
     );
   }
 }

@@ -92,23 +92,23 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
           data: isDark
               ? ThemeData.dark().copyWith(
                   colorScheme: ColorScheme.dark(
-                    primary: AppColors.success,
+                    primary: AppColors.primary,
                     onPrimary: Colors.white,
                     surface: const Color(0xFF1E1E1E),
                     onSurface: Colors.white,
-                    secondary: AppColors.success,
+                    secondary: AppColors.primary,
                     onSecondary: Colors.white,
                     surfaceContainerHighest: const Color(0xFF2D2D2D),
                   ),
                   dialogBackgroundColor: const Color(0xFF1E1E1E),
                   textButtonTheme: TextButtonThemeData(
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.success,
+                      foregroundColor: AppColors.primary,
                     ),
                   ),
                   datePickerTheme: DatePickerThemeData(
                     backgroundColor: const Color(0xFF1E1E1E),
-                    headerBackgroundColor: AppColors.success,
+                    headerBackgroundColor: AppColors.primary,
                     headerForegroundColor: Colors.white,
                     dayForegroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.selected)) {
@@ -121,31 +121,31 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
                     }),
                     dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.selected)) {
-                        return AppColors.success;
+                        return AppColors.primary;
                       }
                       return null;
                     }),
-                    todayForegroundColor: WidgetStateProperty.all(AppColors.success),
+                    todayForegroundColor: WidgetStateProperty.all(AppColors.primary),
                     todayBackgroundColor: WidgetStateProperty.all(Colors.transparent),
                     yearForegroundColor: WidgetStateProperty.all(Colors.white),
                     rangePickerBackgroundColor: const Color(0xFF1E1E1E),
-                    rangePickerHeaderBackgroundColor: AppColors.success,
+                    rangePickerHeaderBackgroundColor: AppColors.primary,
                     rangePickerHeaderForegroundColor: Colors.white,
-                    rangeSelectionBackgroundColor: AppColors.success.withOpacity(0.3),
+                    rangeSelectionBackgroundColor: AppColors.primary.withOpacity(0.3),
                   ),
                 )
               : ThemeData.light().copyWith(
                   colorScheme: ColorScheme.light(
-                    primary: AppColors.success,
+                    primary: AppColors.primary,
                     onPrimary: Colors.white,
                     surface: Colors.white,
                     onSurface: Colors.black,
-                    secondary: AppColors.success,
+                    secondary: AppColors.primary,
                   ),
                   datePickerTheme: DatePickerThemeData(
-                    headerBackgroundColor: AppColors.success,
+                    headerBackgroundColor: AppColors.primary,
                     headerForegroundColor: Colors.white,
-                    rangeSelectionBackgroundColor: AppColors.success.withOpacity(0.2),
+                    rangeSelectionBackgroundColor: AppColors.primary.withOpacity(0.2),
                   ),
                 ),
           child: child!,
@@ -197,7 +197,7 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Summary'),
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.success,
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           // Location selector
@@ -257,7 +257,7 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
           // Date Range Filter
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: isDark ? AppColors.darkSurface : AppColors.success,
+            color: isDark ? AppColors.darkSurface : AppColors.primary,
             child: Row(
               children: [
                 Expanded(
@@ -268,22 +268,22 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
                       decoration: BoxDecoration(
                         color: isDark ? AppColors.darkCard : Colors.white,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.success),
+                        border: Border.all(color: AppColors.primary),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.calendar_today, color: AppColors.success, size: 20),
+                          Icon(Icons.calendar_today, color: AppColors.primary, size: 20),
                           const SizedBox(width: 12),
                           Text(
                             _formatDateRange(),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? AppColors.darkText : AppColors.success,
+                              color: isDark ? AppColors.darkText : AppColors.primary,
                             ),
                           ),
                           const Spacer(),
-                          Icon(Icons.arrow_drop_down, color: AppColors.success),
+                          Icon(Icons.arrow_drop_down, color: AppColors.primary),
                         ],
                       ),
                     ),
@@ -294,7 +294,7 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
                   onPressed: _isLoading ? null : _loadSummary,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
-                    foregroundColor: AppColors.success,
+                    foregroundColor: AppColors.primary,
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
@@ -374,7 +374,7 @@ class _ReceivingsSummaryScreenState extends State<ReceivingsSummaryScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.success,
+                color: AppColors.primary,
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.1),

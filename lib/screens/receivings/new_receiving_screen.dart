@@ -354,7 +354,7 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       backgroundColor: isDark ? AppColors.darkBackground : Colors.grey.shade50,
       appBar: AppBar(
         title: const Text('New Receiving'),
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.success,
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           // Location selector
@@ -424,14 +424,14 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
               // Supplier selection
               Container(
                 padding: const EdgeInsets.all(12),
-                color: isDark ? AppColors.darkSurface : AppColors.success,
+                color: isDark ? AppColors.darkSurface : AppColors.primary,
                 child: InkWell(
                   onTap: _selectSupplier,
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       border: Border.all(
-                        color: isDark ? AppColors.darkDivider : AppColors.success,
+                        color: isDark ? AppColors.darkDivider : AppColors.primary,
                       ),
                       borderRadius: BorderRadius.circular(8),
                       color: isDark ? AppColors.darkCard : Colors.white,
@@ -440,7 +440,7 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                       children: [
                         Icon(
                           Icons.business,
-                          color: isDark ? AppColors.success : AppColors.success,
+                          color: AppColors.primary,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -504,7 +504,7 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: isDark ? AppColors.success : AppColors.primary,
+                                color: AppColors.primary,
                               ),
                             ),
                           )
@@ -523,8 +523,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(
-                        color: isDark ? AppColors.success : AppColors.success,
+                      borderSide: const BorderSide(
+                        color: AppColors.primary,
                         width: 2,
                       ),
                     ),
@@ -559,9 +559,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
 
                           return ListTile(
                             tileColor: isDark ? AppColors.darkCard : Colors.white,
-                            leading: Icon(
+                            leading: const Icon(
                               Icons.inventory_2_outlined,
-                              color: isDark ? AppColors.success : AppColors.primary,
+                              color: AppColors.primary,
                             ),
                             title: Row(
                               children: [
@@ -708,10 +708,10 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                             ),
                                             Text(
                                               'Total: ${_formatCurrency(item.calculateTotal())}',
-                                              style: TextStyle(
+                                              style: const TextStyle(
                                                 fontSize: 16,
                                                 fontWeight: FontWeight.bold,
-                                                color: AppColors.success,
+                                                color: AppColors.primary,
                                               ),
                                             ),
                                           ],
@@ -908,10 +908,10 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                               ),
                               Text(
                                 _formatCurrency(receivingProvider.total),
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.success,
+                                  color: AppColors.primary,
                                 ),
                               ),
                             ],
@@ -1060,7 +1060,7 @@ class _AddItemDialogState extends State<_AddItemDialog> {
         ElevatedButton(
           onPressed: _submit,
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.primary,
           ),
           child: const Text('Add'),
         ),

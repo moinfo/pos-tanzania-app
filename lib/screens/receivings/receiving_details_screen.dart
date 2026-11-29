@@ -151,7 +151,7 @@ class _ReceivingDetailsScreenState extends State<ReceivingDetailsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Receiving #${widget.receivingId}'),
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.success,
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         // Delete functionality commented out for future use
         // actions: [
@@ -313,7 +313,7 @@ class _ReceivingDetailsScreenState extends State<ReceivingDetailsScreen> {
                                                 style: TextStyle(
                                                   fontSize: 16,
                                                   fontWeight: FontWeight.bold,
-                                                  color: AppColors.success,
+                                                  color: AppColors.primary,
                                                 ),
                                               ),
                                             ],

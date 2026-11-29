@@ -72,6 +72,16 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         type == ReportType.graphicalProfitMonthly;
   }
 
+  /// Inventory reports are a snapshot of CURRENT stock, not a date-ranged
+  /// transactional report -- api/Reports.php's inventory_summary()/
+  /// inventory_low() never read start_date/end_date at all (web's own
+  /// "all/all" URL for this report makes the same point). Showing a date
+  /// picker that silently does nothing would be misleading, so these two
+  /// skip the date UI entirely rather than defaulting to some range.
+  bool _isDateless(ReportType type) {
+    return type == ReportType.inventorySummary || type == ReportType.inventoryLow;
+  }
+
   Future<void> _initializeLocation() async {
     if (!mounted) return;
     final locationProvider = context.read<LocationProvider>();
@@ -114,11 +124,12 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   Future<void> _loadTableReport(String startDate, String endDate) async {
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
+    final dateless = _isDateless(widget.reportType);
 
     final response = await _apiService.getReport(
       widget.reportType,
-      startDate: startDate,
-      endDate: endDate,
+      startDate: dateless ? null : startDate,
+      endDate: dateless ? null : endDate,
       locationId: selectedLocationId,
     );
 
@@ -357,15 +368,17 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         foregroundColor: Colors.white,
         actions: [
           // Date/month/year selector, depending on the report's granularity
-          IconButton(
-            icon: const Icon(Icons.date_range),
-            onPressed: _selectDate,
-            tooltip: _isYearlyReport(widget.reportType)
-                ? 'Select Year'
-                : _isMonthlyReport(widget.reportType)
-                    ? 'Select Month'
-                    : 'Select Date Range',
-          ),
+          // -- omitted entirely for inventory reports, which ignore dates.
+          if (!_isDateless(widget.reportType))
+            IconButton(
+              icon: const Icon(Icons.date_range),
+              onPressed: _selectDate,
+              tooltip: _isYearlyReport(widget.reportType)
+                  ? 'Select Year'
+                  : _isMonthlyReport(widget.reportType)
+                      ? 'Select Month'
+                      : 'Select Date Range',
+            ),
           // Refresh
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -417,20 +430,22 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
       child: Row(
         children: [
           Icon(
-            Icons.calendar_today,
+            _isDateless(widget.reportType) ? Icons.inventory_2_outlined : Icons.calendar_today,
             size: 18,
             color: AppColors.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              _isYearlyReport(widget.reportType)
-                  ? 'Year ${_startDate.year}'
-                  : _isMonthlyReport(widget.reportType)
-                      ? DateFormat('MMMM yyyy').format(_startDate)
-                      : _startDate == _endDate
-                          ? DateFormat('MMMM dd, yyyy').format(_startDate)
-                          : '${DateFormat('MMM dd, yyyy').format(_startDate)} - ${DateFormat('MMM dd, yyyy').format(_endDate)}',
+              _isDateless(widget.reportType)
+                  ? 'Current stock'
+                  : _isYearlyReport(widget.reportType)
+                      ? 'Year ${_startDate.year}'
+                      : _isMonthlyReport(widget.reportType)
+                          ? DateFormat('MMMM yyyy').format(_startDate)
+                          : _startDate == _endDate
+                              ? DateFormat('MMMM dd, yyyy').format(_startDate)
+                              : '${DateFormat('MMM dd, yyyy').format(_startDate)} - ${DateFormat('MMM dd, yyyy').format(_endDate)}',
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
@@ -575,6 +590,15 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
       }
     }
 
+    // Retail value isn't a per-row column on either web or mobile (it's a
+    // backend-only aggregate: sum of unit_price * quantity across every
+    // item), so it never surfaces through the column-matching loop above --
+    // show it explicitly for the one report type that provides it.
+    if (widget.reportType == ReportType.inventorySummary &&
+        totals['total_retail_value'] != null) {
+      displayTotals['Retail Value'] = totals['total_retail_value'];
+    }
+
     if (displayTotals.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -659,18 +683,26 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     // Check if this is a suppliers report (has receiving_id column)
     final isSupplierReport = widget.reportType == ReportType.summarySuppliers;
 
-    // Calculate totals for currency and number columns
+    // Totals for currency/number columns: ONLY the backend's own summary
+    // figure for that column -- it's computed over every matching row, not
+    // just the page that fit under the API's row limit (this report's rows
+    // are routinely a fraction of the true total -- see ReportData.totals'
+    // doc comment). Summing just the loaded rows looked like a real total
+    // but was quietly wrong whenever there was more than one page, and for
+    // a per-unit column like cost/unit price, summing rows was never a
+    // meaningful figure to begin with. No matching backend total -> no
+    // total shown for that column (a plain '-' below), rather than a
+    // number that reads as authoritative but isn't.
+    final backendTotals = _reportData!.totals;
     final Map<String, double> totals = {};
     for (var column in columns) {
       if (column.type == 'currency' || column.type == 'number') {
-        double sum = 0;
-        for (var row in rows) {
-          final value = row[column.key];
-          if (value != null) {
-            sum += value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
-          }
+        final backendValue = backendTotals?[column.key];
+        if (backendValue != null) {
+          totals[column.key] = backendValue is num
+              ? backendValue.toDouble()
+              : (double.tryParse(backendValue.toString()) ?? 0);
         }
-        totals[column.key] = sum;
       }
     }
 
