@@ -179,6 +179,13 @@ class PermissionIds {
   // swapped so it doesn't extend itemsApprove's own string.
   static const String itemsApproveBulk = 'items_bulk_approve';
 
+  // "Add has child": register a new item as the child of an existing one
+  // (web: the + icon per row and the "+ Add another level" rows on the new
+  // item form), and the cascading-cost prompt a parent cost edit triggers
+  // for every child down the chain. See APPROVALS_MODULE.md-adjacent
+  // Item_change_lib::validate_new_children/create_children on the backend.
+  static const String itemsAddChild = 'items_add_child';
+
   // Approver for staged transfer requests. Staging only happens when the
   // tenant has "Require approval for stock transfers" on (per-tenant, not
   // per-employee) -- this grant just decides who can act on one, same
@@ -295,6 +302,12 @@ class PermissionIds {
   static const String creditsTransfer = 'credits_transfer';
   static const String creditsDate = 'credits_date';
   static const String creditsEditDate = 'credits_edit_date';
+  // Approver for debt/credit payments queued by the tenant's opt-in
+  // "require approval for debt payments" setting (see APPROVALS_MODULE.md
+  // on the backend, Credit::submit_customer_payment). Employees without
+  // this grant just see their payment sit as pending_approval=true instead
+  // of dropping the customer's balance right away.
+  static const String creditsApprovePayment = 'credits_approve_payment';
 
   // Cash submission sub-permissions (comprehensive list)
   // Note: Location permissions use sales_ prefix (sales_KIWANGWA, sales_BAGAMOYO)

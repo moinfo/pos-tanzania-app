@@ -19,6 +19,7 @@ import '../models/discount_request.dart';
 import '../models/item_approval.dart';
 import '../models/transfer_approval.dart';
 import '../models/credit_sale_approval.dart';
+import '../models/debt_payment_approval.dart';
 import '../models/bulk_result.dart';
 import '../models/cash_movement.dart';
 import '../models/app_notification.dart';
@@ -8825,6 +8826,95 @@ class ApiService {
         headers: await _getHeaders(),
         body: json.encode({
           'ids': saleIds,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        }),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  // ============================================================================
+  // DEBT PAYMENT APPROVALS (customer debt/credit payments awaiting an approver)
+  // Backend: application/controllers/api/Credit_approvals.php
+  // Opt-in per tenant ("require approval for debt payments");
+  // credits/add_payment already returns pending_approval on the payment it
+  // just queued -- these endpoints are only for the approver's queue.
+  // ============================================================================
+
+  /// Pending count for the menu badge. Only non-null when this user holds
+  /// credits_approve_payment -- same contract as getCreditSalesPendingCount.
+  Future<ApiResponse<int>> getDebtPaymentsPendingCount() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/credit_approvals/pending_count'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<int>(
+        response,
+        (data) => data['debt_payments'] is int
+            ? data['debt_payments']
+            : int.tryParse(data['debt_payments']?.toString() ?? '') ?? 0,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Debt payments waiting for approval. Same "the row already has
+  /// everything" shape as getPendingCreditSales -- no separate detail call.
+  Future<ApiResponse<List<DebtPaymentApproval>>>
+      getPendingDebtPayments() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/credit_approvals/payments'),
+        headers: await _getHeaders(),
+      );
+
+      return _handleResponse<List<DebtPaymentApproval>>(
+        response,
+        (data) => ((data['payments'] as List?) ?? [])
+            .map((r) =>
+                DebtPaymentApproval.fromJson(r as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Approve one or more pending debt payments -- replays them for real and
+  /// (server-side) sends the customer a thank-you SMS.
+  Future<ApiResponse<Map<String, dynamic>>> approveDebtPayments(
+      List<int> ids) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/credit_approvals/payments_approve'),
+        headers: await _getHeaders(),
+        body: json.encode({'ids': ids}),
+      );
+
+      return _handleResponse<Map<String, dynamic>>(response, (data) => data);
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Reject one or more pending debt payments. `reason` is optional and
+  /// applied to every id in the batch.
+  Future<ApiResponse<Map<String, dynamic>>> rejectDebtPayments(
+    List<int> ids, {
+    String? reason,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/credit_approvals/payments_reject'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          'ids': ids,
           if (reason != null && reason.isNotEmpty) 'reason': reason,
         }),
       );

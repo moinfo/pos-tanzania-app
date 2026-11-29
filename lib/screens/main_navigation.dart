@@ -67,6 +67,7 @@ import 'transfer_screen.dart';
 import 'discount_requests_screen.dart';
 import 'item_approvals_screen.dart';
 import 'credit_sale_approvals_screen.dart';
+import 'debt_payment_approvals_screen.dart';
 import 'transfer_approvals_screen.dart';
 import 'notifications_screen.dart';
 import '../main.dart' show handlePushTap;
@@ -109,6 +110,12 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   // distinct grant (sales_approve_credit) and menu section.
   int _pendingCreditSaleApprovals = 0;
 
+  // Customer debt/credit payments queued by the tenant's opt-in "require
+  // approval for debt payments" setting, waiting for this user to approve.
+  // Same "0 means nothing to show" contract as the others, own counter
+  // since it is a distinct grant (credits_approve_payment) and menu section.
+  int _pendingDebtPaymentApprovals = 0;
+
   /// Unread notifications, shown on the bell in the app bar.
   int _unreadNotifications = 0;
 
@@ -130,6 +137,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       _refreshPendingApprovals();
       _refreshPendingTransferApprovals();
       _refreshPendingCreditSaleApprovals();
+      _refreshPendingDebtPaymentApprovals();
       _refreshNotificationCount();
     });
   }
@@ -151,6 +159,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       _refreshPendingApprovals();
       _refreshPendingTransferApprovals();
       _refreshPendingCreditSaleApprovals();
+      _refreshPendingDebtPaymentApprovals();
       _refreshNotificationCount();
     }
   }
@@ -268,6 +277,32 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
         response.data != null &&
         response.data != _pendingCreditSaleApprovals) {
       setState(() => _pendingCreditSaleApprovals = response.data!);
+    }
+  }
+
+  /// Pull the count of debt/credit payments awaiting approval. Same
+  /// demand-driven cadence and "keep last known count on failure" behaviour
+  /// as _refreshPendingApprovals, for the same reasons -- see its doc comment.
+  Future<void> _refreshPendingDebtPaymentApprovals() async {
+    if (!mounted) return;
+    final authProvider = context.read<AuthProvider>();
+    final permissionProvider = context.read<PermissionProvider>();
+
+    if (!authProvider.isAuthenticated ||
+        !permissionProvider.hasPermission(PermissionIds.creditsApprovePayment)) {
+      if (mounted && _pendingDebtPaymentApprovals != 0) {
+        setState(() => _pendingDebtPaymentApprovals = 0);
+      }
+      return;
+    }
+
+    final response = await ApiService().getDebtPaymentsPendingCount();
+    if (!mounted) return;
+
+    if (response.isSuccess &&
+        response.data != null &&
+        response.data != _pendingDebtPaymentApprovals) {
+      setState(() => _pendingDebtPaymentApprovals = response.data!);
     }
   }
 
@@ -1070,6 +1105,8 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
           _refreshPermissions();
           _refreshPendingApprovals();
           _refreshPendingTransferApprovals();
+          _refreshPendingCreditSaleApprovals();
+          _refreshPendingDebtPaymentApprovals();
           _refreshNotificationCount();
         }
       },
@@ -1099,10 +1136,19 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                 PermissionIds.customers,
                 PermissionIds.credits,
                 PermissionIds.customersShops,
+                PermissionIds.creditsApprovePayment,
               ],
               child: ExpansionTile(
               leading: Icon(Icons.people, color: AppColors.brandPrimary),
-              title: const Text('Customers'),
+              title: Row(
+                children: [
+                  const Text('Customers'),
+                  if (_pendingDebtPaymentApprovals > 0) ...[
+                    const SizedBox(width: 8),
+                    _buildCountBadge(_pendingDebtPaymentApprovals),
+                  ],
+                ],
+              ),
               childrenPadding: const EdgeInsets.only(left: 16),
               children: [
                 // Customers List
@@ -1132,6 +1178,30 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                         context,
                         MaterialPageRoute(builder: (_) => const CreditsScreen()),
                       );
+                    },
+                  ),
+                ),
+                // Debt Payment Approvals - only approvers see it (same
+                // "queue would be empty and unusable for them" reasoning as
+                // Credit Sale Approvals). Only shows up at all when the
+                // tenant has "require approval for debt payments" switched on.
+                PermissionWrapper(
+                  permissionId: PermissionIds.creditsApprovePayment,
+                  child: ListTile(
+                    leading: const Icon(Icons.fact_check_outlined,
+                        color: AppColors.success),
+                    title: const Text('Debt Payment Approvals'),
+                    trailing: _pendingDebtPaymentApprovals > 0
+                        ? _buildCountBadge(_pendingDebtPaymentApprovals)
+                        : null,
+                    onTap: () async {
+                      Navigator.pop(context);
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const DebtPaymentApprovalsScreen()),
+                      );
+                      _refreshPendingDebtPaymentApprovals();
                     },
                   ),
                 ),

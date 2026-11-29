@@ -758,8 +758,18 @@ class _PaymentDialogState extends State<PaymentDialog> {
 
     if (mounted) {
       if (response.isSuccess) {
+        // The tenant's "require approval for debt payments" setting may have
+        // queued this instead of applying it -- the balance server-side is
+        // still the old one until an approver acts, so say so rather than
+        // claiming the payment is already recorded.
+        final pendingApproval = response.data?['pending_approval'] == true;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Payment added successfully')),
+          SnackBar(
+            content: Text(pendingApproval
+                ? 'Payment sent for approval -- balance will update once approved'
+                : 'Payment added successfully'),
+            backgroundColor: pendingApproval ? AppColors.warning : null,
+          ),
         );
         widget.onPaymentComplete();
       } else {
