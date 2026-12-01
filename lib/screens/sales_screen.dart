@@ -852,9 +852,32 @@ class _SalesScreenState extends State<SalesScreen> {
       return;
     }
 
+    // Offline: stock and prices came from a cache that may be stale, but a
+    // basic cash/credit sale can still be recorded and synced once back
+    // online. NFC confirmation and NFC-wallet payments genuinely cannot --
+    // both need a live call to verify the card/balance -- so those are
+    // blocked here rather than silently skipped, which would let a credit
+    // sale through without the confirmation the tenant requires for it.
+    final isOffline = !context.read<ConnectivityProvider>().isOnline;
+    final customerForOfflineCheck = saleProvider.selectedCustomer;
+    final hasNfcCardPaymentOffline = saleProvider.payments.any((p) => p.paymentType == 'NFC Card');
+    final needsNfcConfirmOffline = customerForOfflineCheck != null &&
+        customerForOfflineCheck.nfcConfirmRequired &&
+        hasCreditPayment &&
+        !hasNfcCardPaymentOffline;
+    if (isOffline && (hasNfcCardPaymentOffline || needsNfcConfirmOffline)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This sale needs an internet connection (NFC confirmation/payment). Connect and try again.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
     // Check if NFC confirmation is required for credit sales
     final customer = saleProvider.selectedCustomer;
-    if (customer != null && customer.nfcConfirmRequired) {
+    if (!isOffline && customer != null && customer.nfcConfirmRequired) {
       // Check if there's a credit payment
       final hasCreditPayment = saleProvider.payments.any(
         (p) => p.paymentType.toLowerCase().contains('credit'),
@@ -961,6 +984,40 @@ class _SalesScreenState extends State<SalesScreen> {
 
     try {
       final sale = saleProvider.createSale();
+
+      if (isOffline) {
+        // No sale_id/receipt to print yet -- that only exists once this
+        // reaches the server, so this stops at a plain confirmation rather
+        // than the receipt dialog the online path shows below. Discount/
+        // offer usage marking and NFC wallet deduction are skipped: both
+        // need a live call and neither applies here (NFC payments were
+        // already blocked above; one-time discounts/offers simply remain
+        // usable until this sale syncs, same as any other locally-cached
+        // state lagging the server by one outage).
+        final localId = await context.read<OfflineProvider>().createOfflineSaleFromModel(sale);
+        setState(() => _isProcessing = false);
+        if (!mounted) return;
+
+        if (localId != null) {
+          saleProvider.clearCart();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sale saved offline. It will be sent automatically once you\'re back online.'),
+              backgroundColor: AppColors.warning,
+              duration: Duration(seconds: 5),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not save the sale offline.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+
       print('DEBUG: Creating sale with data: ${sale.toCreateJson()}');
 
       final response = await _apiService.createSale(sale);

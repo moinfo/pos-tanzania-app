@@ -88,7 +88,7 @@ class ClientsConfig {
       branding: const ClientBranding(appTitle: 'Mopos'),
       features: const ClientFeatures(
         hasContracts: true,
-        hasOfflineMode: false,
+        hasOfflineMode: true,
         hasShops: true,
         hasDiscountRequests: true,
         hasMultiTenant: true,

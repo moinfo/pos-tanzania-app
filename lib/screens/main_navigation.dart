@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../models/api_response.dart';
 import '../models/app_notification.dart';
 import '../widgets/permission_wrapper.dart';
+import '../widgets/offline_indicator.dart';
 import '../utils/constants.dart';
 import 'home_screen.dart';
 import 'today_summary_screen.dart';
@@ -735,6 +736,15 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                   ),
                   tooltip: 'Switch Business',
                 ),
+              // Offline/sync status -- self-hides via hasOfflineMode when
+              // the client flavor doesn't have offline mode switched on.
+              // Was only ever shown on the login screen before, so there
+              // was nowhere to see "N sales pending sync" or retry a
+              // failed one while actually using the app.
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: OfflineIndicator(compact: true),
+              ),
               // Notifications. Everything the system has told this user, in
               // one place -- the rows exist whether or not the push arrived,
               // so this is where a missed notification is found.

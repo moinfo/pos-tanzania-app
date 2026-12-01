@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
 import '../services/api_service.dart';
+import '../models/sale.dart';
 import 'connectivity_provider.dart';
 
 /// Provider to manage offline functionality and data synchronization
@@ -609,6 +610,81 @@ class OfflineProvider extends ChangeNotifier {
       debugPrint('OfflineProvider: Error getting offline customers - $e');
       return [];
     }
+  }
+
+  /// Save a completed checkout's Sale (the same model the online path builds
+  /// via SaleProvider.createSale()) to the local database for later sync.
+  /// This is the inverse of SyncService._convertLocalSaleToModel() -- the
+  /// column names here must keep matching what that method reads back, or a
+  /// sale saved offline will fail to sync once connectivity returns.
+  Future<int?> createOfflineSaleFromModel(Sale sale) async {
+    final items = sale.items ?? [];
+    // Same "sale-level location = first item's location" rule
+    // Sale.toCreateJson() uses for the online path, kept consistent so an
+    // offline sale reports from the same location once synced.
+    final stockLocationId = items
+        .map((i) => i.stockLocationId)
+        .firstWhere((id) => id != null, orElse: () => null);
+
+    final saleMap = <String, dynamic>{
+      if (sale.customerId != null) 'customer_id': sale.customerId,
+      'employee_id': sale.employeeId,
+      'sale_time': sale.saleTime,
+      'sale_status': sale.saleStatus,
+      'sale_type': sale.saleType,
+      if (sale.comment != null && sale.comment!.isNotEmpty) 'comment': sale.comment,
+      'subtotal': sale.subtotal,
+      'tax_total': sale.taxTotal,
+      'total': sale.total,
+      if (stockLocationId != null) 'stock_location_id': stockLocationId,
+    };
+
+    final itemMaps = items
+        .map((i) => <String, dynamic>{
+              'item_id': i.itemId,
+              'item_name': i.itemName,
+              'quantity_purchased': i.quantity,
+              'item_cost_price': i.costPrice,
+              'item_unit_price': i.unitPrice,
+              'discount': i.discount,
+              'discount_type': i.discountType,
+              'discount_limit': i.discountLimit ?? 100,
+              if (i.stockLocationId != null) 'item_location': i.stockLocationId,
+              if (i.description != null) 'description': i.description,
+              if (i.serialNumber != null) 'serialnumber': i.serialNumber,
+              if (i.quantityOfferId != null) 'quantity_offer_id': i.quantityOfferId,
+              'quantity_offer_free': i.quantityOfferFree ? 1 : 0,
+              if (i.parentLine != null) 'parent_line': i.parentLine,
+            })
+        .toList();
+
+    final paymentMaps = (sale.payments ?? [])
+        .map((p) => <String, dynamic>{
+              'payment_type': p.paymentType,
+              'payment_amount': p.amount,
+            })
+        .toList();
+
+    final localId = await createOfflineSale(saleMap, itemMaps, paymentMaps);
+
+    // Deduct the sold quantity from the cached stock immediately -- without
+    // this, a second offline sale of the same item during the same outage
+    // would still see the pre-sale quantity (updateItemQuantity() existed
+    // but nothing called it), risking overselling past what's actually on
+    // the shelf before the first sale even reaches the server.
+    if (localId != null) {
+      for (final item in items) {
+        final locationId = item.stockLocationId ?? stockLocationId;
+        if (locationId == null) continue;
+        try {
+          await _databaseService!.updateItemQuantity(item.itemId, locationId, -item.quantity);
+        } catch (e) {
+          debugPrint('OfflineProvider: Could not deduct local stock for item ${item.itemId} - $e');
+        }
+      }
+    }
+
+    return localId;
   }
 
   /// Create a sale offline (saves to local database for later sync)
