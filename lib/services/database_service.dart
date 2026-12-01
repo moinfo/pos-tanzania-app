@@ -1345,6 +1345,29 @@ class DatabaseService {
     );
   }
 
+  /// Oldest created_at among items still waiting to reach the server
+  /// (pending or failed -- failed is still unsynced, and arguably worse).
+  /// Null means nothing is waiting. Used to measure how long data has sat
+  /// unsynced for the offline lockout -- a count alone can't tell "5 items
+  /// queued a minute ago" from "5 items queued yesterday".
+  Future<DateTime?> getOldestPendingSyncTime() async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    final rows = await _database!.query(
+      'sync_queue',
+      columns: ['created_at'],
+      where: 'sync_status IN (?, ?)',
+      whereArgs: [syncStatusPending, syncStatusFailed],
+      orderBy: 'created_at ASC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+
+    final raw = rows.first['created_at'] as String?;
+    if (raw == null) return null;
+    return DateTime.tryParse(raw);
+  }
+
   /// Update sync queue item status
   Future<void> updateSyncQueueStatus(int id, int status, {String? error}) async {
     if (_database == null) throw Exception('Database not initialized');

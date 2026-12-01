@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
@@ -28,6 +29,16 @@ class OfflineProvider extends ChangeNotifier {
   bool _isSyncingMasterData = false;
   double _masterDataSyncProgress = 0.0;
   String? _masterDataSyncStatus;
+
+  // Offline lockout: how long unsynced data is allowed to sit before the
+  // whole app is blocked (see MyApp's MaterialApp.builder in main.dart,
+  // the enforcement point). A tenant choosing to work offline for a while
+  // is fine; a device that hasn't reached the server in a day means sales/
+  // stock are drifting from reality badly enough that continuing to add
+  // to the pile is worse than stopping and forcing a connection.
+  static const Duration lockoutThreshold = Duration(hours: 24);
+  DateTime? _oldestPendingSyncTime;
+  Timer? _lockoutCheckTimer;
 
   /// Whether offline mode is initialized
   bool get isInitialized => _isInitialized;
@@ -77,6 +88,22 @@ class OfflineProvider extends ChangeNotifier {
   /// Whether the app is online
   bool get isOnline => _connectivityProvider.isOnline;
 
+  /// How long the oldest unsynced record has been waiting, or null when
+  /// nothing is queued. Shown on the lockout screen so it reads as "22h
+  /// unsynced" rather than just a bare item count.
+  Duration? get oldestPendingAge =>
+      _oldestPendingSyncTime == null ? null : DateTime.now().difference(_oldestPendingSyncTime!);
+
+  /// True once something has sat unsynced past lockoutThreshold -- see
+  /// MyApp's MaterialApp.builder, which is what actually blocks the UI on
+  /// this. A live computation off oldestPendingAge rather than a cached
+  /// bool, so it flips the instant the clock crosses the threshold even if
+  /// nothing else about the sync state has changed since the last check.
+  bool get isLockedOut {
+    final age = oldestPendingAge;
+    return age != null && age >= lockoutThreshold;
+  }
+
   OfflineProvider({
     required ConnectivityProvider connectivityProvider,
     required ApiService apiService,
@@ -84,6 +111,14 @@ class OfflineProvider extends ChangeNotifier {
         _apiService = apiService {
     // Listen to connectivity changes
     _connectivityProvider.addListener(_onConnectivityChanged);
+
+    // notifyListeners() otherwise only fires on a sync event (item synced,
+    // connectivity change, manual trigger) -- without this, a device sitting
+    // idle and offline would never actually cross into lockout on screen
+    // until something else happened to wake the provider up.
+    _lockoutCheckTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (_isInitialized) _updateSyncCounts();
+    });
   }
 
   /// Initialize offline mode for a client
@@ -207,6 +242,7 @@ class OfflineProvider extends ChangeNotifier {
       final counts = await _databaseService!.getSyncQueueCounts();
       _pendingSyncCount = counts['pending'] ?? 0;
       _failedSyncCount = counts['failed'] ?? 0;
+      _oldestPendingSyncTime = await _databaseService!.getOldestPendingSyncTime();
       notifyListeners();
     }
   }
@@ -840,6 +876,7 @@ class OfflineProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _lockoutCheckTimer?.cancel();
     _connectivityProvider.removeListener(_onConnectivityChanged);
     close();
     super.dispose();

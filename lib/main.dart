@@ -22,6 +22,7 @@ import 'screens/items_screen.dart';
 import 'screens/production/production_shell.dart';
 import 'config/clients_config.dart';
 import 'utils/constants.dart';
+import 'widgets/offline_lockout_screen.dart';
 
 /// Lets a notification tap route without a BuildContext -- the tap can
 /// arrive before any screen is mounted, when it launched the app.
@@ -242,6 +243,21 @@ class MyApp extends StatelessWidget {
           ),
         ),
         home: const SplashScreen(),
+        // Runs on top of whatever screen is active, for every route --
+        // the one enforcement point for the offline lockout that can't be
+        // navigated around. Self-hides via hasOfflineMode the same way
+        // OfflineIndicator does: a client without offline mode on never
+        // has anything queued, so isLockedOut can never be true for it.
+        builder: (context, child) {
+          return Consumer<OfflineProvider>(
+            builder: (context, offlineProvider, _) {
+              if (offlineProvider.isLockedOut) {
+                return const OfflineLockoutScreen();
+              }
+              return child!;
+            },
+          );
+        },
         ),
       ),
     );
