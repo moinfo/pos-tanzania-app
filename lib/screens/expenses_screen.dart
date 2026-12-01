@@ -15,6 +15,9 @@ import '../widgets/skeleton_loader.dart';
 import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
+import '../providers/auth_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({super.key});
@@ -800,6 +803,49 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> with SingleTicker
         supplierTaxCode: _taxCodeController.text.isNotEmpty ? _taxCodeController.text : null,
         stockLocationId: selectedLocationId, // Use selected location
       );
+
+      final isOffline = !context.read<ConnectivityProvider>().isOnline;
+      if (isOffline) {
+        // Editing an existing (server-side) expense needs a live call --
+        // there is no local copy of that record to edit against, only ever
+        // a brand new one to queue for creation.
+        if (widget.expense != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Editing an expense needs an internet connection. Connect and try again.'),
+                backgroundColor: AppColors.warning,
+              ),
+            );
+          }
+          return;
+        }
+
+        final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+        final localId = await context
+            .read<OfflineProvider>()
+            .createOfflineExpenseFromModel(formData, employeeId);
+        if (mounted) {
+          if (localId != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Expense saved offline. It will be sent automatically once you\'re back online.'),
+                backgroundColor: Colors.orange.shade800,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+            widget.onSaved();
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not save the expense offline.'),
+                backgroundColor: AppColors.error,
+              ),
+            );
+          }
+        }
+        return;
+      }
 
       final response = widget.expense == null
           ? await _apiService.createExpense(formData)

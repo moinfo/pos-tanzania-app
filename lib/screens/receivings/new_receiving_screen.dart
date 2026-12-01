@@ -9,6 +9,9 @@ import '../../models/supplier.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/receiving_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
 import '../../widgets/app_bottom_navigation.dart';
 
@@ -299,6 +302,36 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       }
 
       final receiving = receivingProvider.createReceiving();
+
+      if (!context.read<ConnectivityProvider>().isOnline) {
+        final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+        final localId = await context
+            .read<OfflineProvider>()
+            .createOfflineReceivingFromModel(receiving, employeeId);
+        if (!mounted) return;
+
+        if (localId != null) {
+          receivingProvider.clearCart();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Receiving saved offline. It will be sent automatically once you\'re back online.'),
+              backgroundColor: Colors.orange.shade800,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+          Navigator.pop(context, true);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not save the receiving offline.'),
+              backgroundColor: AppColors.error,
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
+        return;
+      }
+
       final response = await _apiService.createReceiving(receiving);
 
       if (response.isSuccess) {

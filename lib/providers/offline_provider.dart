@@ -3,6 +3,8 @@ import '../services/database_service.dart';
 import '../services/sync_service.dart';
 import '../services/api_service.dart';
 import '../models/sale.dart';
+import '../models/receiving.dart';
+import '../models/expense.dart';
 import 'connectivity_provider.dart';
 
 /// Provider to manage offline functionality and data synchronization
@@ -702,6 +704,101 @@ class OfflineProvider extends ChangeNotifier {
       return saleId;
     } catch (e) {
       debugPrint('OfflineProvider: Error creating offline sale - $e');
+      return null;
+    }
+  }
+
+  /// Save a completed receiving's Receiving model (the same model the
+  /// online path builds in new_receiving_screen.dart) to the local database
+  /// for later sync. Inverse of SyncService._convertLocalReceivingToModel()
+  /// -- column names here must keep matching what that method reads back.
+  Future<int?> createOfflineReceivingFromModel(Receiving receiving, int employeeId) async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return null;
+    }
+
+    final total = receiving.items.fold<double>(0, (sum, i) => sum + (i.quantity * i.costPrice));
+
+    final receivingMap = <String, dynamic>{
+      'supplier_id': receiving.supplierId,
+      'employee_id': receiving.employeeId ?? employeeId,
+      'receiving_time': DateTime.now().toIso8601String(),
+      'payment_type': receiving.paymentType,
+      if (receiving.reference != null && receiving.reference!.isNotEmpty) 'reference': receiving.reference,
+      if (receiving.comment != null && receiving.comment!.isNotEmpty) 'comment': receiving.comment,
+      'stock_location_id': receiving.stockLocation,
+      'total': total,
+    };
+
+    final itemMaps = receiving.items
+        .map((i) => <String, dynamic>{
+              'item_id': i.itemId,
+              'item_name': i.itemName,
+              'quantity_purchased': i.quantity,
+              'item_cost_price': i.costPrice,
+              'item_unit_price': i.unitPrice,
+              'item_location': i.itemLocation,
+            })
+        .toList();
+
+    try {
+      final localId = await _databaseService!.createLocalReceiving(receivingMap, itemMaps);
+      debugPrint('💾 Receiving saved offline with local ID: $localId');
+
+      // Add the received quantity to the cached stock immediately -- the
+      // mirror of createOfflineSaleFromModel()'s deduction, for the same
+      // reason: a second offline receiving/sale of the same item in one
+      // outage must see this one's effect, not the pre-receiving quantity.
+      for (final item in receiving.items) {
+        try {
+          await _databaseService!.updateItemQuantity(item.itemId, item.itemLocation, item.quantity);
+        } catch (e) {
+          debugPrint('OfflineProvider: Could not add local stock for item ${item.itemId} - $e');
+        }
+      }
+
+      await _updateSyncCounts();
+      notifyListeners();
+      return localId;
+    } catch (e) {
+      debugPrint('OfflineProvider: Error creating offline receiving - $e');
+      return null;
+    }
+  }
+
+  /// Save a new expense's ExpenseFormData (the same model the online path
+  /// builds in expenses_screen.dart) to the local database for later sync.
+  /// Edits to an EXISTING (server-side) expense are not covered -- there is
+  /// no local copy of that record to edit against, only ever a new one to
+  /// queue for creation.
+  Future<int?> createOfflineExpenseFromModel(ExpenseFormData formData, int employeeId) async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return null;
+    }
+
+    final expenseMap = <String, dynamic>{
+      'amount': formData.amount,
+      'tax_amount': formData.taxAmount,
+      if (formData.description.isNotEmpty) 'description': formData.description,
+      'date': formData.date,
+      'employee_id': formData.employeeId ?? employeeId,
+      if (formData.categoryId != null) 'expense_category_id': formData.categoryId,
+      'payment_type': formData.paymentType,
+      if (formData.stockLocationId != null) 'stock_location_id': formData.stockLocationId,
+      if (formData.supplierTaxCode != null && formData.supplierTaxCode!.isNotEmpty)
+        'supplier_tax_code': formData.supplierTaxCode,
+    };
+
+    try {
+      final localId = await _databaseService!.createLocalExpense(expenseMap);
+      debugPrint('💾 Expense saved offline with local ID: $localId');
+      await _updateSyncCounts();
+      notifyListeners();
+      return localId;
+    } catch (e) {
+      debugPrint('OfflineProvider: Error creating offline expense - $e');
       return null;
     }
   }

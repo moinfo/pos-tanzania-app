@@ -9,7 +9,7 @@ class DatabaseService {
   static Database? _database;
 
   // Database version - increment when schema changes
-  static const int _databaseVersion = 1;
+  static const int _databaseVersion = 2;
 
   // Private constructor for singleton
   DatabaseService._();
@@ -445,6 +445,7 @@ class DatabaseService {
         item_name TEXT,
         quantity_purchased REAL NOT NULL,
         item_cost_price REAL NOT NULL,
+        item_unit_price REAL DEFAULT 0,
         discount_percent REAL DEFAULT 0,
         item_location INTEGER,
         serialnumber TEXT,
@@ -878,11 +879,14 @@ class DatabaseService {
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     debugPrint('DatabaseService: Upgrading database from v$oldVersion to v$newVersion');
 
-    // Add migration logic here for future versions
-    // Example:
-    // if (oldVersion < 2) {
-    //   await db.execute('ALTER TABLE sales ADD COLUMN new_column TEXT');
-    // }
+    if (oldVersion < 2) {
+      // receiving_items had no column for the sell price at all -- an
+      // offline receiving could only carry cost_price, silently losing
+      // unit_price once synced (SyncService._convertLocalReceivingToModel
+      // already defaults it to 0 when absent, which is exactly the loss
+      // this adds the column to avoid).
+      await db.execute('ALTER TABLE receiving_items ADD COLUMN item_unit_price REAL DEFAULT 0');
+    }
   }
 
   /// Delete database (for testing or reset)
@@ -1226,6 +1230,38 @@ class DatabaseService {
 
       debugPrint('DatabaseService: Created local sale with id $saleId');
       return saleId;
+    });
+  }
+
+  /// Save a receiving offline -- same shape as createLocalSale(), one
+  /// transaction covering the receiving row, its items, and the sync_queue
+  /// entry SyncService._syncReceivings() picks up later.
+  Future<int> createLocalReceiving(Map<String, dynamic> receiving, List<Map<String, dynamic>> items) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    return await _database!.transaction((txn) async {
+      receiving['sync_status'] = syncStatusPending;
+      receiving['created_at'] = DateTime.now().toIso8601String();
+
+      final receivingId = await txn.insert('receivings', receiving);
+
+      for (final item in items) {
+        final itemData = Map<String, dynamic>.from(item);
+        itemData['receiving_id'] = receivingId;
+        await txn.insert('receiving_items', itemData);
+      }
+
+      await txn.insert('sync_queue', {
+        'entity_type': 'receiving',
+        'entity_id': receivingId,
+        'action': 'create',
+        'priority': 1,
+        'sync_status': syncStatusPending,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+
+      debugPrint('DatabaseService: Created local receiving with id $receivingId');
+      return receivingId;
     });
   }
 
