@@ -224,6 +224,97 @@ class OfflineProvider extends ChangeNotifier {
       } else {
         debugPrint('OfflineProvider: Master data is fresh, skipping sync');
       }
+
+      // History cache: a full backfill the first time (empty cache), an
+      // incremental catch-up on every later app start -- never re-pulls
+      // what's already there, so this is cheap after the first run no
+      // matter how much history exists by then.
+      unawaited(syncSalesHistory());
+      unawaited(syncReceivingsHistory());
+    }
+  }
+
+  /// Pull every sales-list row not already cached, oldest page first, into
+  /// sales_history_cache for offline Sales History browsing. Incremental:
+  /// starts from the latest sale_time already cached (or the beginning of
+  /// time on a first run) rather than re-downloading the whole history on
+  /// every call. The history endpoints are summary-only (no line items --
+  /// see api/Sales.php::index()), so this only ever caches what the Sales
+  /// History list itself shows; viewing one sale's full detail still needs
+  /// a live call, same as it always has.
+  Future<void> syncSalesHistory() async {
+    if (!_isInitialized || _databaseService == null || !_connectivityProvider.isOnline) return;
+
+    try {
+      final latest = await _databaseService!.getLatestCachedSaleTime();
+      // A day of overlap with what's cached: upsert-by-sale_id makes
+      // re-fetching the boundary day harmless, and this is cheaper than
+      // tracking "has this exact second been seen" precision.
+      final startDate = latest == null
+          ? null
+          : DateTime.parse(latest).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+      final endDate = DateTime.now().toIso8601String().substring(0, 10);
+
+      const pageSize = 200;
+      const maxPages = 500; // 100k sales -- a safety cap, not an expected size
+      var offset = 0;
+      for (var page = 0; page < maxPages; page++) {
+        final response = await _apiService.getSales(
+          startDate: startDate ?? '2000-01-01',
+          endDate: endDate,
+          limit: pageSize,
+          offset: offset,
+        );
+        if (!response.isSuccess || response.data == null) break;
+
+        final rows = (response.data!['sales'] as List?) ?? [];
+        if (rows.isEmpty) break;
+
+        await _databaseService!.upsertSalesHistory(rows.cast<Map<String, dynamic>>());
+        debugPrint('OfflineProvider: Cached ${rows.length} sales history rows (offset $offset)');
+
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+    } catch (e) {
+      debugPrint('OfflineProvider: syncSalesHistory failed - $e');
+    }
+  }
+
+  /// Same as syncSalesHistory(), for Receivings List.
+  Future<void> syncReceivingsHistory() async {
+    if (!_isInitialized || _databaseService == null || !_connectivityProvider.isOnline) return;
+
+    try {
+      final latest = await _databaseService!.getLatestCachedReceivingTime();
+      final startDate = latest == null
+          ? null
+          : DateTime.parse(latest).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+      final endDate = DateTime.now().toIso8601String().substring(0, 10);
+
+      const pageSize = 200;
+      const maxPages = 500;
+      var offset = 0;
+      for (var page = 0; page < maxPages; page++) {
+        final response = await _apiService.getReceivings(
+          startDate: startDate,
+          endDate: endDate,
+          limit: pageSize,
+          offset: offset,
+        );
+        if (!response.isSuccess || response.data == null) break;
+
+        final rows = (response.data!['receivings'] as List?) ?? [];
+        if (rows.isEmpty) break;
+
+        await _databaseService!.upsertReceivingsHistory(rows.cast<Map<String, dynamic>>());
+        debugPrint('OfflineProvider: Cached ${rows.length} receivings history rows (offset $offset)');
+
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+    } catch (e) {
+      debugPrint('OfflineProvider: syncReceivingsHistory failed - $e');
     }
   }
 
@@ -257,6 +348,10 @@ class OfflineProvider extends ChangeNotifier {
     if (_connectivityProvider.isOnline && _isInitialized) {
       // Trigger sync when coming back online
       _syncService?.syncAll();
+      // Catch up on history too -- incremental from whatever's already
+      // cached, not a full re-pull (see syncSalesHistory()'s own doc).
+      syncSalesHistory();
+      syncReceivingsHistory();
     }
 
     notifyListeners();

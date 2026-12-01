@@ -9,7 +9,7 @@ class DatabaseService {
   static Database? _database;
 
   // Database version - increment when schema changes
-  static const int _databaseVersion = 3;
+  static const int _databaseVersion = 4;
 
   // Private constructor for singleton
   DatabaseService._();
@@ -815,6 +815,54 @@ class DatabaseService {
     ''');
 
     // =====================================================
+    // HISTORY CACHE (read-only, downloaded FROM the server for offline
+    // browsing -- distinct from `sales`/`receivings` above, which hold
+    // records created ON this device still waiting to be pushed UP. A
+    // sale/receiving can legitimately exist in both: once a locally-created
+    // one syncs, the same record also arrives back here on the next history
+    // pull. Keyed by the server's own id (not autoincrement) so a repeat
+    // pull of an already-cached record is a plain overwrite, not a dupe.
+    // Only list-level fields are cached -- the history list endpoints
+    // themselves are summary-only (no line items); full detail for an
+    // older sale/receiving still needs a live call, same as it always has.
+    // =====================================================
+
+    batch.execute('''
+      CREATE TABLE sales_history_cache (
+        sale_id INTEGER PRIMARY KEY,
+        sale_time TEXT NOT NULL,
+        customer_id INTEGER,
+        customer_name TEXT,
+        employee_id INTEGER,
+        employee_name TEXT,
+        comment TEXT,
+        sale_status INTEGER DEFAULT 0,
+        sale_type INTEGER DEFAULT 0,
+        invoice_number TEXT,
+        total_amount REAL DEFAULT 0,
+        payment_type TEXT,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_sales_history_time ON sales_history_cache(sale_time)');
+
+    batch.execute('''
+      CREATE TABLE receivings_history_cache (
+        receiving_id INTEGER PRIMARY KEY,
+        receiving_time TEXT NOT NULL,
+        supplier_id INTEGER,
+        supplier_name TEXT,
+        employee_name TEXT,
+        payment_type TEXT,
+        reference TEXT,
+        total_items INTEGER DEFAULT 0,
+        total_cost REAL DEFAULT 0,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_receivings_history_time ON receivings_history_cache(receiving_time)');
+
+    // =====================================================
     // APP CONFIGURATION
     // =====================================================
 
@@ -904,6 +952,45 @@ class DatabaseService {
       await db.execute('ALTER TABLE banking ADD COLUMN depositor TEXT');
       await db.execute('ALTER TABLE banking ADD COLUMN supervisor_id INTEGER');
       await db.execute('ALTER TABLE banking ADD COLUMN pic_file TEXT');
+    }
+
+    if (oldVersion < 4) {
+      // Read-only history cache for offline Sales History / Receivings List
+      // browsing -- brand new tables, not present on any earlier version.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS sales_history_cache (
+          sale_id INTEGER PRIMARY KEY,
+          sale_time TEXT NOT NULL,
+          customer_id INTEGER,
+          customer_name TEXT,
+          employee_id INTEGER,
+          employee_name TEXT,
+          comment TEXT,
+          sale_status INTEGER DEFAULT 0,
+          sale_type INTEGER DEFAULT 0,
+          invoice_number TEXT,
+          total_amount REAL DEFAULT 0,
+          payment_type TEXT,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_sales_history_time ON sales_history_cache(sale_time)');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS receivings_history_cache (
+          receiving_id INTEGER PRIMARY KEY,
+          receiving_time TEXT NOT NULL,
+          supplier_id INTEGER,
+          supplier_name TEXT,
+          employee_name TEXT,
+          payment_type TEXT,
+          reference TEXT,
+          total_items INTEGER DEFAULT 0,
+          total_cost REAL DEFAULT 0,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_receivings_history_time ON receivings_history_cache(receiving_time)');
     }
   }
 
@@ -1613,6 +1700,150 @@ class DatabaseService {
 
     debugPrint('DatabaseService: Created local banking with id $bankingId');
     return bankingId;
+  }
+
+  // =====================================================
+  // SALES / RECEIVINGS HISTORY CACHE (read-only, pulled from the server --
+  // see OfflineProvider.syncSalesHistory()/syncReceivingsHistory())
+  // =====================================================
+
+  /// Upsert a page of sales-list rows (same shape api/Sales.php::index()
+  /// returns) into the cache, keyed by the server's own sale_id.
+  Future<void> upsertSalesHistory(List<Map<String, dynamic>> rows) async {
+    if (_database == null) throw Exception('Database not initialized');
+    if (rows.isEmpty) return;
+
+    final batch = _database!.batch();
+    for (final row in rows) {
+      batch.insert(
+        'sales_history_cache',
+        {
+          'sale_id': row['sale_id'],
+          'sale_time': row['sale_time'],
+          'customer_id': row['customer_id'],
+          'customer_name': row['customer_name'],
+          'employee_id': row['employee_id'],
+          'employee_name': row['employee_name'],
+          'comment': row['comment'],
+          'sale_status': row['sale_status'] ?? 0,
+          'sale_type': row['sale_type'] ?? 0,
+          'invoice_number': row['invoice_number'],
+          'total_amount': row['total_amount'] ?? 0,
+          'payment_type': row['payment_type'],
+          'cached_at': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Latest sale_time already cached, or null when the cache is empty --
+  /// the incremental pull starts from here instead of re-downloading
+  /// everything on every sync.
+  Future<String?> getLatestCachedSaleTime() async {
+    if (_database == null) throw Exception('Database not initialized');
+    final rows = await _database!.rawQuery('SELECT MAX(sale_time) AS t FROM sales_history_cache');
+    return rows.first['t'] as String?;
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedSalesHistory({
+    String? startDate,
+    String? endDate,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    final where = <String>[];
+    final whereArgs = <dynamic>[];
+    if (startDate != null) {
+      where.add('sale_time >= ?');
+      whereArgs.add('$startDate 00:00:00');
+    }
+    if (endDate != null) {
+      where.add('sale_time <= ?');
+      whereArgs.add('$endDate 23:59:59');
+    }
+
+    return _database!.query(
+      'sales_history_cache',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+      orderBy: 'sale_time DESC',
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  /// Upsert a page of receivings-list rows (same shape api/Receivings.php's
+  /// list returns) into the cache, keyed by the server's own receiving_id.
+  Future<void> upsertReceivingsHistory(List<Map<String, dynamic>> rows) async {
+    if (_database == null) throw Exception('Database not initialized');
+    if (rows.isEmpty) return;
+
+    final batch = _database!.batch();
+    for (final row in rows) {
+      batch.insert(
+        'receivings_history_cache',
+        {
+          'receiving_id': row['receiving_id'],
+          'receiving_time': row['receiving_time'],
+          'supplier_id': row['supplier_id'],
+          'supplier_name': row['supplier_name'],
+          'employee_name': row['employee_name'],
+          'payment_type': row['payment_type'],
+          'reference': row['reference'],
+          'total_items': row['total_items'] ?? 0,
+          'total_cost': row['total_cost'] ?? 0,
+          'cached_at': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<String?> getLatestCachedReceivingTime() async {
+    if (_database == null) throw Exception('Database not initialized');
+    final rows = await _database!.rawQuery('SELECT MAX(receiving_time) AS t FROM receivings_history_cache');
+    return rows.first['t'] as String?;
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedReceivingsHistory({
+    String? startDate,
+    String? endDate,
+    String? search,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    final where = <String>[];
+    final whereArgs = <dynamic>[];
+    if (startDate != null) {
+      where.add('receiving_time >= ?');
+      whereArgs.add('$startDate 00:00:00');
+    }
+    if (endDate != null) {
+      where.add('receiving_time <= ?');
+      whereArgs.add('$endDate 23:59:59');
+    }
+    if (search != null && search.isNotEmpty) {
+      // Same fields api/Receivings.php::index() searches -- supplier name,
+      // reference, or the receiving id itself.
+      where.add('(supplier_name LIKE ? OR reference LIKE ? OR CAST(receiving_id AS TEXT) LIKE ?)');
+      whereArgs.addAll(['%$search%', '%$search%', '%$search%']);
+    }
+
+    return _database!.query(
+      'receivings_history_cache',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+      orderBy: 'receiving_time DESC',
+      limit: limit,
+      offset: offset,
+    );
   }
 
   /// Save expense categories

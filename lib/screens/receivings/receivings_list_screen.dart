@@ -7,6 +7,8 @@ import '../../models/stock_location.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/app_bottom_navigation.dart';
@@ -93,6 +95,30 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
     });
 
     try {
+      // Offline: read whatever history has already been cached
+      // (OfflineProvider.syncReceivingsHistory()) instead of hitting the
+      // API. Location filtering isn't cached, so it's unavailable offline;
+      // date range and search still work against the cache.
+      if (!context.read<ConnectivityProvider>().isOnline) {
+        final rows = await context.read<OfflineProvider>().database?.getCachedReceivingsHistory(
+              startDate: DateFormat('yyyy-MM-dd').format(_startDate),
+              endDate: DateFormat('yyyy-MM-dd').format(_endDate),
+              search: _searchQuery.isNotEmpty ? _searchQuery : null,
+              limit: _limit,
+              offset: 0,
+            ) ??
+            [];
+        final receivingsList = rows.map((r) => ReceivingListItem.fromJson(r)).toList();
+
+        setState(() {
+          _receivings = receivingsList;
+          _currentOffset = _limit;
+          _hasMore = receivingsList.length >= _limit;
+          _isLoading = false;
+        });
+        return;
+      }
+
       final locationProvider = context.read<LocationProvider>();
       final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
@@ -140,6 +166,26 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
     });
 
     try {
+      if (!context.read<ConnectivityProvider>().isOnline) {
+        final rows = await context.read<OfflineProvider>().database?.getCachedReceivingsHistory(
+              startDate: DateFormat('yyyy-MM-dd').format(_startDate),
+              endDate: DateFormat('yyyy-MM-dd').format(_endDate),
+              search: _searchQuery.isNotEmpty ? _searchQuery : null,
+              limit: _limit,
+              offset: _currentOffset,
+            ) ??
+            [];
+        final receivingsList = rows.map((r) => ReceivingListItem.fromJson(r)).toList();
+
+        setState(() {
+          _receivings.addAll(receivingsList);
+          _currentOffset += _limit;
+          _hasMore = receivingsList.length >= _limit;
+          _isLoadingMore = false;
+        });
+        return;
+      }
+
       final locationProvider = context.read<LocationProvider>();
       final selectedLocationId = locationProvider.selectedLocation?.locationId;
 

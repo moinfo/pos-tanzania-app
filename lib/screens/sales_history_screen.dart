@@ -6,6 +6,8 @@ import '../models/sale.dart';
 import '../models/stock_location.dart';
 import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
 import '../widgets/app_bottom_navigation.dart';
 import 'package:intl/intl.dart';
@@ -89,6 +91,32 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
         _hasMore = true;
       }
     });
+
+    // Offline: read whatever history has already been cached
+    // (OfflineProvider.syncSalesHistory() -- summary-level only, same
+    // fields this screen's list already shows) instead of hitting the API.
+    // Location filtering isn't cached, so it's simply unavailable offline;
+    // date range and search still work against the cache.
+    if (!context.read<ConnectivityProvider>().isOnline) {
+      final offlineProvider = context.read<OfflineProvider>();
+      final rows = await offlineProvider.database?.getCachedSalesHistory(
+            startDate: _startDate,
+            endDate: _endDate,
+            limit: _limit,
+            offset: _offset,
+          ) ??
+          [];
+      final salesList = rows.map((r) => Sale.fromJson(r)).toList();
+
+      setState(() {
+        _sales.addAll(salesList);
+        _offset += salesList.length;
+        _hasMore = salesList.length >= _limit;
+        _isLoading = false;
+      });
+      _filterSales();
+      return;
+    }
 
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
