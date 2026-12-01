@@ -71,6 +71,19 @@ void main() {
     expect(sale.total, 15000.0);
   });
 
+  test('a row with no employee_id still parses -- not a thrown type error', () async {
+    // Sale.fromJson() casts employee_id straight to a non-nullable int;
+    // upsertSalesHistory() must default a missing one rather than pass
+    // null through, or this throws and the whole offline Sales History
+    // list gets stuck loading on just one bad row.
+    final row = sampleSaleRow(saleId: 1, time: '2026-11-01 10:00:00')..remove('employee_id');
+    await db.upsertSalesHistory([row]);
+
+    final rows = await db.getCachedSalesHistory(startDate: '2026-11-01', endDate: '2026-11-01');
+    expect(() => Sale.fromJson(rows.first), returnsNormally);
+    expect(Sale.fromJson(rows.first).employeeId, 0);
+  });
+
   test('upserting the same sale_id again overwrites rather than duplicates', () async {
     await db.upsertSalesHistory([sampleSaleRow(saleId: 1, time: '2026-11-01 10:00:00')]);
     await db.upsertSalesHistory([

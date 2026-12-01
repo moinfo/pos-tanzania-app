@@ -95,10 +95,14 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     // Offline: read whatever history has already been cached
     // (OfflineProvider.syncSalesHistory() -- summary-level only, same
     // fields this screen's list already shows) instead of hitting the API.
+    // Also requires isInitialized -- a client flavor with offline mode
+    // never off (hasOfflineMode: false) has no cache at all, so a momentary
+    // connectivity blip there must still fall through to the normal API
+    // call and its normal error handling, not silently render "no sales".
     // Location filtering isn't cached, so it's simply unavailable offline;
     // date range and search still work against the cache.
-    if (!context.read<ConnectivityProvider>().isOnline) {
-      final offlineProvider = context.read<OfflineProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.isInitialized) {
       final rows = await offlineProvider.database?.getCachedSalesHistory(
             startDate: _startDate,
             endDate: _endDate,

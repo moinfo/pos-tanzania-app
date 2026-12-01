@@ -1722,7 +1722,12 @@ class DatabaseService {
           'sale_time': row['sale_time'],
           'customer_id': row['customer_id'],
           'customer_name': row['customer_name'],
-          'employee_id': row['employee_id'],
+          // Sale.fromJson() casts this straight to a non-nullable int
+          // (every real sale has one) -- defaulting it here rather than
+          // leaving it null means a row missing it renders as "employee
+          // #0" instead of throwing and leaving the whole Sales History
+          // screen stuck loading.
+          'employee_id': row['employee_id'] ?? 0,
           'employee_name': row['employee_name'],
           'comment': row['comment'],
           'sale_status': row['sale_status'] ?? 0,

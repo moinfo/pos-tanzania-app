@@ -287,8 +287,14 @@ class OfflineProvider extends ChangeNotifier {
 
     try {
       final latest = await _databaseService!.getLatestCachedReceivingTime();
+      // Same full-backfill-on-first-run default as syncSalesHistory() --
+      // passing null here instead would make api_service.dart's
+      // getReceivings() omit start_date from the request entirely, and
+      // whatever default range the endpoint falls back to for an absent
+      // start_date (very plausibly something narrower than "everything")
+      // would silently undercut the "full history on first run" promise.
       final startDate = latest == null
-          ? null
+          ? '2000-01-01'
           : DateTime.parse(latest).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
       final endDate = DateTime.now().toIso8601String().substring(0, 10);
 
@@ -373,9 +379,15 @@ class OfflineProvider extends ChangeNotifier {
 
   /// Handle sync count changes
   void _onSyncCountChanged(int pending, int failed) {
-    _pendingSyncCount = pending;
-    _failedSyncCount = failed;
-    notifyListeners();
+    // Goes through _updateSyncCounts() (re-deriving from the DB, including
+    // oldestPendingSyncTime) rather than setting _pendingSyncCount/
+    // _failedSyncCount from the callback's own params directly -- those
+    // alone used to leave the 24h lockout screen showing "sync required"
+    // with 0 pending/failed right after a successful sync, since nothing
+    // here ever refreshed the timestamp isLockedOut is computed from. It
+    // self-corrected on the next 1-minute timer tick, but there is no
+    // reason to make the user wait for that when a sync just happened.
+    _updateSyncCounts();
   }
 
   /// Handle individual item sync
