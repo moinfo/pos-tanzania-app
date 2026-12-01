@@ -303,11 +303,10 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
 
       final receiving = receivingProvider.createReceiving();
 
-      if (!context.read<ConnectivityProvider>().isOnline) {
+      final offlineProvider = context.read<OfflineProvider>();
+      if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.canQueueOffline) {
         final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
-        final localId = await context
-            .read<OfflineProvider>()
-            .createOfflineReceivingFromModel(receiving, employeeId);
+        final localId = await offlineProvider.createOfflineReceivingFromModel(receiving, employeeId);
         if (!mounted) return;
 
         if (localId != null) {

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../services/biometric_service.dart';
 import '../services/api_service.dart';
 import '../config/clients_config.dart';
@@ -316,6 +317,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+
+          // Offline Mode Section -- only where this client flavor has the
+          // underlying feature built and tested (see hasOfflineMode in
+          // clients_config.dart). This switch is the admin's own choice on
+          // TOP of that: turning it off stops new sales/receivings/expenses
+          // from being queued locally when there's no connection, but
+          // leaves anything already queued to keep trying to sync.
+          if (ApiService.currentClient?.features.hasOfflineMode ?? false)
+            Consumer<OfflineProvider>(
+              builder: (context, offlineProvider, _) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Text(
+                        'OFFLINE MODE',
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    GlassmorphicCard(
+                      isDark: isDark,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: Icon(
+                              offlineProvider.userOfflineModeEnabled
+                                  ? Icons.cloud_off_outlined
+                                  : Icons.cloud_done_outlined,
+                              color: AppColors.primary,
+                              size: 28,
+                            ),
+                            title: Text(
+                              'Allow Offline Sales',
+                              style: TextStyle(
+                                color: isDark ? AppColors.darkText : AppColors.text,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              offlineProvider.userOfflineModeEnabled
+                                  ? 'Sales, receivings and expenses can be saved with no connection, and sent once it returns'
+                                  : 'Turned off -- these need a live connection to be saved',
+                              style: TextStyle(
+                                color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                                fontSize: 13,
+                              ),
+                            ),
+                            trailing: Switch(
+                              value: offlineProvider.userOfflineModeEnabled,
+                              onChanged: (enabled) async {
+                                await offlineProvider.setUserOfflineModeEnabled(enabled);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(enabled
+                                          ? 'Offline mode turned on'
+                                          : 'Offline mode turned off'),
+                                      backgroundColor: AppColors.success,
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                              activeColor: AppColors.success,
+                            ),
+                          ),
+                          if (offlineProvider.pendingSyncCount > 0 ||
+                              offlineProvider.failedSyncCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: Text(
+                                '${offlineProvider.pendingSyncCount} waiting to sync'
+                                '${offlineProvider.failedSyncCount > 0 ? ', ${offlineProvider.failedSyncCount} failed' : ''} '
+                                '-- still kept and retried even with this off.',
+                                style: TextStyle(
+                                  color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
 
           // Client Configuration Section
           const SizedBox(height: 24),

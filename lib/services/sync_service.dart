@@ -176,6 +176,7 @@ class SyncService {
       await _syncSales();
       await _syncExpenses();
       await _syncReceivings();
+      await _syncCashSubmissions();
       await _syncBanking();
       await _syncCustomerDeposits();
       await _syncOneTimeDiscountUsage();
@@ -497,6 +498,71 @@ class SyncService {
     );
   }
 
+  /// Sync pending cash submissions
+  Future<void> _syncCashSubmissions() async {
+    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'cash_submission');
+    debugPrint('SyncService: Found ${pendingItems.length} pending cash submissions to sync');
+
+    for (final item in pendingItems) {
+      final entityId = item['entity_id'] as int;
+      final retryCount = item['retry_count'] as int? ?? 0;
+
+      if (retryCount >= _maxRetries) {
+        await _dbService.updateSyncQueueStatus(
+          item['id'] as int,
+          DatabaseService.syncStatusFailed,
+          error: 'Max retries exceeded',
+        );
+        continue;
+      }
+
+      try {
+        final rows = await _dbService.query('cash_submissions', where: 'id = ?', whereArgs: [entityId]);
+        if (rows.isEmpty) {
+          await _dbService.removeSyncQueueItem(item['id'] as int);
+          continue;
+        }
+
+        final submission = rows.first;
+        final response = await _apiService.createCashSubmission(
+          amount: (submission['amount'] as num).toDouble(),
+          date: (submission['submission_date'] as String).substring(0, 10),
+          supervisorId: submission['supervisor_id'] as int,
+          stockLocationId: submission['location_id'] as int?,
+        );
+
+        if (response.isSuccess && response.data != null) {
+          final serverSubmissionId = response.data!.id;
+
+          await _dbService.update(
+            'cash_submissions',
+            {
+              'server_submission_id': serverSubmissionId,
+              'sync_status': DatabaseService.syncStatusSynced,
+              'sync_timestamp': DateTime.now().toIso8601String(),
+            },
+            'id = ?',
+            [entityId],
+          );
+
+          await _dbService.removeSyncQueueItem(item['id'] as int);
+          await _dbService.addSyncLog('cash_submission', entityId, serverSubmissionId, 'create', 'success');
+          debugPrint('SyncService: Cash submission $entityId synced successfully');
+        } else {
+          throw Exception(response.message ?? 'Unknown error');
+        }
+      } catch (e) {
+        debugPrint('SyncService: Failed to sync cash submission $entityId - $e');
+
+        await _dbService.updateSyncQueueStatus(
+          item['id'] as int,
+          DatabaseService.syncStatusPending,
+          error: e.toString(),
+        );
+      }
+    }
+  }
+
   /// Sync pending banking
   Future<void> _syncBanking() async {
     final pendingItems = await _dbService.getPendingSyncItems(entityType: 'banking');
@@ -532,6 +598,7 @@ class SyncService {
           depositor: record['depositor'] as String? ?? '',
           supervisorId: record['supervisor_id'] as int? ?? 0,
           stockLocationId: record['stock_location_id'] as int?,
+          picFile: record['pic_file'] as String?,
         );
 
         final response = await _apiService.createBanking(bankingModel);

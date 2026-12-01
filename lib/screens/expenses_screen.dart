@@ -804,7 +804,8 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> with SingleTicker
         stockLocationId: selectedLocationId, // Use selected location
       );
 
-      final isOffline = !context.read<ConnectivityProvider>().isOnline;
+      final isOffline = !context.read<ConnectivityProvider>().isOnline &&
+          context.read<OfflineProvider>().canQueueOffline;
       if (isOffline) {
         // Editing an existing (server-side) expense needs a live call --
         // there is no local copy of that record to edit against, only ever

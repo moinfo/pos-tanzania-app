@@ -13,6 +13,9 @@ import '../../models/supervisor.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
 import '../../widgets/app_bottom_navigation.dart';
 
@@ -436,6 +439,51 @@ class _NewBankingScreenState extends State<NewBankingScreen> {
         stockLocationId: selectedLocationId,
         picFile: encodedFile,
       );
+
+      final isOffline = !context.read<ConnectivityProvider>().isOnline &&
+          context.read<OfflineProvider>().canQueueOffline;
+
+      if (isOffline) {
+        // Editing an existing (server-side) deposit needs a live call --
+        // there is no local copy of that record to edit against, only
+        // ever a new one to queue for creation.
+        if (widget.banking != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Editing a banking deposit needs an internet connection. Connect and try again.'),
+                backgroundColor: AppColors.warning,
+              ),
+            );
+          }
+          return;
+        }
+
+        final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+        final localId = await context
+            .read<OfflineProvider>()
+            .createOfflineBankingFromModel(banking, employeeId);
+        if (mounted) {
+          if (localId != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Banking deposit saved offline. It will be sent automatically once you\'re back online.'),
+                backgroundColor: Colors.orange.shade800,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+            Navigator.pop(context, true);
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not save the banking deposit offline.'),
+                backgroundColor: AppColors.error,
+              ),
+            );
+          }
+        }
+        return;
+      }
 
       final response = widget.banking == null
           ? await _apiService.createBanking(banking)

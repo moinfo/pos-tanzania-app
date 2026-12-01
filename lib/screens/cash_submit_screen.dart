@@ -7,6 +7,9 @@ import '../models/permission_model.dart';
 import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/permission_provider.dart';
+import '../providers/auth_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
 import '../utils/formatters.dart';
@@ -659,6 +662,59 @@ class _CreateCashSubmissionDialogState
 
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId ?? 1;
+
+    final isOffline = !context.read<ConnectivityProvider>().isOnline &&
+        context.read<OfflineProvider>().canQueueOffline;
+
+    if (isOffline) {
+      // Editing an existing (server-side) submission needs a live call --
+      // there is no local copy of that record to edit against, only ever
+      // a new one to queue for creation.
+      if (widget.submission != null) {
+        setState(() => _isLoading = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Editing a cash submission needs an internet connection. Connect and try again.'),
+              backgroundColor: AppColors.warning,
+            ),
+          );
+        }
+        return;
+      }
+
+      final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+      final localId = await context.read<OfflineProvider>().createOfflineCashSubmissionFromModel(
+            amount: amount,
+            date: Formatters.formatDateForApi(_selectedDate),
+            supervisorId: int.parse(_selectedSupervisor!.id),
+            stockLocationId: selectedLocationId,
+            employeeId: employeeId,
+          );
+
+      setState(() => _isLoading = false);
+      if (!mounted) return;
+
+      if (localId != null) {
+        Navigator.pop(context);
+        widget.onCreated();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Cash submission saved offline. It will be sent automatically once you\'re back online.'),
+            backgroundColor: Colors.orange.shade800,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save the cash submission offline.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+      return;
+    }
 
     final result = widget.submission == null
         ? await _apiService.createCashSubmission(

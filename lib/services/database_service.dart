@@ -9,7 +9,7 @@ class DatabaseService {
   static Database? _database;
 
   // Database version - increment when schema changes
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 3;
 
   // Private constructor for singleton
   DatabaseService._();
@@ -461,6 +461,10 @@ class DatabaseService {
         server_banking_id INTEGER,
         date TEXT NOT NULL,
         amount REAL NOT NULL,
+        bank_name TEXT,
+        depositor TEXT,
+        supervisor_id INTEGER,
+        pic_file TEXT,
         reference TEXT,
         description TEXT,
         employee_id INTEGER NOT NULL,
@@ -886,6 +890,20 @@ class DatabaseService {
       // already defaults it to 0 when absent, which is exactly the loss
       // this adds the column to avoid).
       await db.execute('ALTER TABLE receiving_items ADD COLUMN item_unit_price REAL DEFAULT 0');
+    }
+
+    if (oldVersion < 3) {
+      // SyncService._syncBanking() has always read bank_name/depositor/
+      // supervisor_id off this table (and BankingCreate needs all three to
+      // post), but none of the three -- nor pic_file -- existed as columns
+      // here. Harmless while nothing wrote local banking rows, but would
+      // have silently sent blank bank_name/depositor/supervisor_id once an
+      // offline write path existed, which is exactly what's being added
+      // alongside this migration.
+      await db.execute('ALTER TABLE banking ADD COLUMN bank_name TEXT');
+      await db.execute('ALTER TABLE banking ADD COLUMN depositor TEXT');
+      await db.execute('ALTER TABLE banking ADD COLUMN supervisor_id INTEGER');
+      await db.execute('ALTER TABLE banking ADD COLUMN pic_file TEXT');
     }
   }
 
@@ -1551,6 +1569,50 @@ class DatabaseService {
 
     debugPrint('DatabaseService: Created local expense with id $expenseId');
     return expenseId;
+  }
+
+  /// Save a cash submission offline -- same shape as createLocalExpense().
+  Future<int> createLocalCashSubmission(Map<String, dynamic> submission) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    submission['sync_status'] = syncStatusPending;
+    submission['created_at'] = DateTime.now().toIso8601String();
+
+    final submissionId = await _database!.insert('cash_submissions', submission);
+
+    await _database!.insert('sync_queue', {
+      'entity_type': 'cash_submission',
+      'entity_id': submissionId,
+      'action': 'create',
+      'priority': 1,
+      'sync_status': syncStatusPending,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    debugPrint('DatabaseService: Created local cash submission with id $submissionId');
+    return submissionId;
+  }
+
+  /// Save a banking deposit offline -- same shape as createLocalExpense().
+  Future<int> createLocalBanking(Map<String, dynamic> banking) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    banking['sync_status'] = syncStatusPending;
+    banking['created_at'] = DateTime.now().toIso8601String();
+
+    final bankingId = await _database!.insert('banking', banking);
+
+    await _database!.insert('sync_queue', {
+      'entity_type': 'banking',
+      'entity_id': bankingId,
+      'action': 'create',
+      'priority': 1,
+      'sync_status': syncStatusPending,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    debugPrint('DatabaseService: Created local banking with id $bankingId');
+    return bankingId;
   }
 
   /// Save expense categories

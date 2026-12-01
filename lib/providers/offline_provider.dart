@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
 import '../services/api_service.dart';
 import '../models/sale.dart';
 import '../models/receiving.dart';
 import '../models/expense.dart';
+import '../models/banking.dart';
 import 'connectivity_provider.dart';
 
 /// Provider to manage offline functionality and data synchronization
@@ -39,6 +41,18 @@ class OfflineProvider extends ChangeNotifier {
   static const Duration lockoutThreshold = Duration(hours: 24);
   DateTime? _oldestPendingSyncTime;
   Timer? _lockoutCheckTimer;
+
+  // Per-device admin choice, layered on TOP of the client flavor's
+  // hasOfflineMode (see clients_config.dart) -- hasOfflineMode says this
+  // client flavor has been built and tested for offline use at all; this
+  // is the admin's own on/off switch for actually using it on THIS phone
+  // (Settings screen). Defaults on so existing behaviour is unchanged
+  // until an admin deliberately turns it off. Already-queued sales/
+  // receivings/expenses keep trying to sync and still count toward the
+  // 24h lockout either way -- this only gates whether a NEW one gets
+  // queued while there's no connection.
+  static const String _userEnabledPrefsKey = 'offline_mode_user_enabled';
+  bool _userOfflineModeEnabled = true;
 
   /// Whether offline mode is initialized
   bool get isInitialized => _isInitialized;
@@ -104,6 +118,43 @@ class OfflineProvider extends ChangeNotifier {
     return age != null && age >= lockoutThreshold;
   }
 
+  /// The admin's own choice on this device (Settings screen), independent
+  /// of whether hasOfflineMode let the feature initialize at all.
+  bool get userOfflineModeEnabled => _userOfflineModeEnabled;
+
+  /// Whether a new sale/receiving/expense should actually be queued
+  /// locally when there's no connection. False either because this client
+  /// flavor was never initialized for offline use (_isInitialized is only
+  /// ever true when hasOfflineMode let initialize() run -- see main.dart),
+  /// or because the admin switched it off here. Screens check this one
+  /// getter rather than hasOfflineMode and the toggle separately.
+  bool get canQueueOffline => _isInitialized && _userOfflineModeEnabled;
+
+  /// Load the admin's saved choice -- called from initialize(), so it's
+  /// ready by the time any screen asks canQueueOffline.
+  Future<void> _loadUserOfflineModeSetting() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _userOfflineModeEnabled = prefs.getBool(_userEnabledPrefsKey) ?? true;
+    } catch (e) {
+      debugPrint('OfflineProvider: Could not load offline-mode setting - $e');
+    }
+  }
+
+  /// Settings screen calls this. Deliberately does not touch anything
+  /// already queued -- turning this off stops new items from being
+  /// queued, it does not abandon or delete ones already waiting.
+  Future<void> setUserOfflineModeEnabled(bool enabled) async {
+    _userOfflineModeEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_userEnabledPrefsKey, enabled);
+    } catch (e) {
+      debugPrint('OfflineProvider: Could not save offline-mode setting - $e');
+    }
+  }
+
   OfflineProvider({
     required ConnectivityProvider connectivityProvider,
     required ApiService apiService,
@@ -129,6 +180,8 @@ class OfflineProvider extends ChangeNotifier {
     }
 
     debugPrint('OfflineProvider: Initializing for client $clientId...');
+
+    await _loadUserOfflineModeSetting();
 
     // Close existing database if switching clients
     if (_currentClientId != null && _currentClientId != clientId) {
@@ -835,6 +888,74 @@ class OfflineProvider extends ChangeNotifier {
       return localId;
     } catch (e) {
       debugPrint('OfflineProvider: Error creating offline expense - $e');
+      return null;
+    }
+  }
+
+  /// Save a new cash submission offline. Edits to an EXISTING (server-side)
+  /// submission are not covered -- same reasoning as expenses: only ever a
+  /// new one to queue for creation, never a local copy of one to edit.
+  Future<int?> createOfflineCashSubmissionFromModel({
+    required double amount,
+    required String date,
+    required int supervisorId,
+    int? stockLocationId,
+    required int employeeId,
+  }) async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return null;
+    }
+
+    final submissionMap = <String, dynamic>{
+      'submission_date': date,
+      'employee_id': employeeId,
+      'supervisor_id': supervisorId,
+      if (stockLocationId != null) 'location_id': stockLocationId,
+      'amount': amount,
+    };
+
+    try {
+      final localId = await _databaseService!.createLocalCashSubmission(submissionMap);
+      debugPrint('💾 Cash submission saved offline with local ID: $localId');
+      await _updateSyncCounts();
+      notifyListeners();
+      return localId;
+    } catch (e) {
+      debugPrint('OfflineProvider: Error creating offline cash submission - $e');
+      return null;
+    }
+  }
+
+  /// Save a new banking deposit's BankingCreate (the same model the online
+  /// path builds in new_banking_screen.dart) offline. Edits to an EXISTING
+  /// (server-side) deposit are not covered -- same reasoning as expenses/
+  /// cash submissions: only ever a new one to queue for creation.
+  Future<int?> createOfflineBankingFromModel(BankingCreate banking, int employeeId) async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return null;
+    }
+
+    final bankingMap = <String, dynamic>{
+      'date': banking.date,
+      'amount': banking.amount,
+      'bank_name': banking.bankName,
+      'depositor': banking.depositor,
+      'supervisor_id': banking.supervisorId,
+      if (banking.stockLocationId != null) 'stock_location_id': banking.stockLocationId,
+      if (banking.picFile != null) 'pic_file': banking.picFile,
+      'employee_id': employeeId,
+    };
+
+    try {
+      final localId = await _databaseService!.createLocalBanking(bankingMap);
+      debugPrint('💾 Banking saved offline with local ID: $localId');
+      await _updateSyncCounts();
+      notifyListeners();
+      return localId;
+    } catch (e) {
+      debugPrint('OfflineProvider: Error creating offline banking - $e');
       return null;
     }
   }

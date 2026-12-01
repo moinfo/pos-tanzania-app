@@ -858,7 +858,8 @@ class _SalesScreenState extends State<SalesScreen> {
     // both need a live call to verify the card/balance -- so those are
     // blocked here rather than silently skipped, which would let a credit
     // sale through without the confirmation the tenant requires for it.
-    final isOffline = !context.read<ConnectivityProvider>().isOnline;
+    final isOffline = !context.read<ConnectivityProvider>().isOnline &&
+        context.read<OfflineProvider>().canQueueOffline;
     final customerForOfflineCheck = saleProvider.selectedCustomer;
     final hasNfcCardPaymentOffline = saleProvider.payments.any((p) => p.paymentType == 'NFC Card');
     final needsNfcConfirmOffline = customerForOfflineCheck != null &&
@@ -1469,7 +1470,51 @@ class _SalesScreenState extends State<SalesScreen> {
                                                 crossAxisAlignment: CrossAxisAlignment.start,
                                                 children: [
                                                   Text(item.itemName, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                                  Text('@ ${_currencyFormat.format(item.unitPrice)} TSh', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
+                                                  // Tapping the price overrides it for THIS sale's line item only
+                                                  // (SaleProvider.updatePrice -- a plain cart-state change, never a
+                                                  // network call) -- it never touches the item's catalog price, so
+                                                  // it works the same with or without a connection.
+                                                  InkWell(
+                                                    onTap: () {
+                                                      final controller = TextEditingController(text: item.unitPrice.toStringAsFixed(0));
+                                                      showDialog(
+                                                        context: context,
+                                                        builder: (ctx) => AlertDialog(
+                                                          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+                                                          title: Text('Price (this sale only)', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
+                                                          content: TextField(
+                                                            controller: controller,
+                                                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                            autofocus: true,
+                                                            style: TextStyle(color: isDark ? Colors.white : Colors.black87),
+                                                            decoration: InputDecoration(
+                                                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                                              suffixText: 'TSh',
+                                                            ),
+                                                          ),
+                                                          actions: [
+                                                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                                                            ElevatedButton(
+                                                              onPressed: () {
+                                                                final price = double.tryParse(controller.text) ?? item.unitPrice;
+                                                                if (price >= 0) saleProvider.updatePrice(idx, price);
+                                                                Navigator.pop(ctx);
+                                                              },
+                                                              child: const Text('OK'),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      );
+                                                    },
+                                                    child: Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Text('@ ${_currencyFormat.format(item.unitPrice)} TSh', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
+                                                        const SizedBox(width: 3),
+                                                        Icon(Icons.edit, size: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade500),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 ],
                                               ),
                                             ),
