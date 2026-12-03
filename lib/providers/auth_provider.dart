@@ -108,13 +108,35 @@ class AuthProvider with ChangeNotifier {
         }
 
         notifyListeners();
-      } else {
-        // Token is invalid, clear the whole local session — including the
-        // cached permission set, which is keyed per-client (not per-user) and
-        // would otherwise be served to the next user on an offline fallback.
+      } else if (result.statusCode == 401) {
+        // The server explicitly rejected this token -- genuinely invalid
+        // (expired/revoked), not a reachability problem. Clear the whole
+        // local session, including the cached permission set, which is
+        // keyed per-client (not per-user) and would otherwise be served to
+        // the next user on an offline fallback.
         await _apiService.clearToken();
         if (_permissionProvider != null) {
           await _permissionProvider!.clearPermissions();
+        }
+      } else {
+        // verifyToken() never got a real answer from the server (network
+        // error/timeout -- statusCode is null, see verifyToken()'s catch
+        // block) -- NOT the same as the server saying the token is invalid.
+        // Treating this like a 401 used to delete a perfectly good token on
+        // every hot restart whenever the check merely couldn't complete,
+        // which is exactly the scenario offline mode exists for. Resume the
+        // session from the locally cached user instead of logging out.
+        final client = await ApiService.getCurrentClient();
+        final prefs = await SharedPreferences.getInstance();
+        final userJson = prefs.getString('${_offlineUserKey}_${client.id}');
+        if (userJson != null) {
+          _user = User.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
+          _isAuthenticated = true;
+          if (_permissionProvider != null) {
+            await _permissionProvider!.loadPermissionsFromLocal();
+          }
+          debugPrint('⚠️ Could not verify token (${result.message}) -- resumed session from cache');
+          notifyListeners();
         }
       }
     }
@@ -133,26 +155,20 @@ class AuthProvider with ChangeNotifier {
         await _locationProvider!.clear();
       }
 
-      // Check if we're offline and offline mode is enabled
       final client = await ApiService.getCurrentClient();
-      final isOffline = _connectivityProvider != null && !_connectivityProvider!.isOnline;
 
-      if (isOffline && client.features.hasOfflineMode) {
-        debugPrint('📴 Attempting offline login for user: $username');
-        // Try offline login
-        final offlineResult = await _tryOfflineLogin(username, password);
-        if (offlineResult) {
-          debugPrint('✅ Offline login successful');
-          _isLoading = false;
-          notifyListeners();
-          return true;
-        } else {
-          _error = 'Offline login failed. Please connect to internet for first-time login.';
-          _isLoading = false;
-          notifyListeners();
-          return false;
-        }
-      }
+      // NOTE: deliberately NOT pre-emptively branching to offline login based
+      // on _connectivityProvider.isOnline here. That flag comes from
+      // connectivity_plus's interface-level check (is WiFi/cellular up?),
+      // which is a hint, not ground truth -- on iOS Simulator in particular
+      // it can report "no connection" indefinitely while the device can
+      // actually reach the network fine (confirmed: real 401s were coming
+      // back from the live API while this flag said offline). Trusting it
+      // here meant a user who was genuinely online got silently downgraded
+      // to offline login (no real token, no fresh permissions) instead of
+      // a normal login. The try/catch below already falls back to offline
+      // login on an actual network failure -- that's the authoritative
+      // signal, not the flag.
 
       // Online login
       final result = await _apiService.login(username, password);
@@ -302,10 +318,15 @@ class AuthProvider with ChangeNotifier {
       _user = null;
       _isAuthenticated = false;
 
-      // Clear permissions
-      if (_permissionProvider != null) {
-        await _permissionProvider!.clearPermissions();
-      }
+      // Deliberately NOT calling _permissionProvider.clearPermissions() here:
+      // that also deletes the on-disk permission cache, which is exactly
+      // what a later offline login for this same user depends on. A lapsed
+      // token (401, expired session) isn't a real logout/user-switch -- it
+      // only needs the in-memory permission list to stop driving the UI,
+      // which happens anyway once the screen below navigates to login.
+      // clearPermissions() still runs on an explicit logout() and on a
+      // genuinely invalid token at app start (_resolveAuth), where wiping
+      // the cache is correct because a different user may log in next.
 
       notifyListeners();
     }

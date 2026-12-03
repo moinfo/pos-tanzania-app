@@ -31,6 +31,9 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<ReceivingListItem> _receivings = [];
+  // Receivings made offline and not yet synced -- same reasoning as
+  // sales_history_screen.dart's _pendingSales.
+  List<Map<String, dynamic>> _pendingReceivings = [];
   bool _isLoading = false;
   bool _isLoadingMore = false;
   String? _errorMessage;
@@ -53,7 +56,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
     super.initState();
     // Set default date range to today
     _startDate = DateTime(_startDate.year, _startDate.month, _startDate.day);
-    _endDate = DateTime(_endDate.year, _endDate.month, _endDate.day, 23, 59, 59);
+    _endDate =
+        DateTime(_endDate.year, _endDate.month, _endDate.day, 23, 59, 59);
     // Initialize location after build is complete
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeLocation();
@@ -77,7 +81,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
       if (!_isLoadingMore && _hasMore) {
         _loadMore();
       }
@@ -103,7 +108,15 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
       // Location filtering isn't cached, so it's unavailable offline; date
       // range and search still work against the cache.
       final offlineProvider = context.read<OfflineProvider>();
-      if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.isInitialized) {
+      final locationProviderForPending = context.read<LocationProvider>();
+      _pendingReceivings = offlineProvider.isInitialized
+          ? await offlineProvider.getUnsyncedReceivings(
+              stockLocationId:
+                  locationProviderForPending.selectedLocation?.locationId)
+          : [];
+
+      if (!context.read<ConnectivityProvider>().isOnline &&
+          offlineProvider.isInitialized) {
         final rows = await offlineProvider.database?.getCachedReceivingsHistory(
               startDate: DateFormat('yyyy-MM-dd').format(_startDate),
               endDate: DateFormat('yyyy-MM-dd').format(_endDate),
@@ -112,15 +125,22 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
               offset: 0,
             ) ??
             [];
-        final receivingsList = rows.map((r) => ReceivingListItem.fromJson(r)).toList();
 
-        setState(() {
-          _receivings = receivingsList;
-          _currentOffset = _limit;
-          _hasMore = receivingsList.length >= _limit;
-          _isLoading = false;
-        });
-        return;
+        // Empty cache page isn't proof there's really no network -- see
+        // sales_history_screen.dart's identical check for why this only
+        // falls through to the real API on the first page.
+        if (rows.isNotEmpty) {
+          final receivingsList =
+              rows.map((r) => ReceivingListItem.fromJson(r)).toList();
+
+          setState(() {
+            _receivings = receivingsList;
+            _currentOffset = _limit;
+            _hasMore = receivingsList.length >= _limit;
+            _isLoading = false;
+          });
+          return;
+        }
       }
 
       final locationProvider = context.read<LocationProvider>();
@@ -171,7 +191,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
 
     try {
       final offlineProvider = context.read<OfflineProvider>();
-      if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.isInitialized) {
+      if (!context.read<ConnectivityProvider>().isOnline &&
+          offlineProvider.isInitialized) {
         final rows = await offlineProvider.database?.getCachedReceivingsHistory(
               startDate: DateFormat('yyyy-MM-dd').format(_startDate),
               endDate: DateFormat('yyyy-MM-dd').format(_endDate),
@@ -180,7 +201,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
               offset: _currentOffset,
             ) ??
             [];
-        final receivingsList = rows.map((r) => ReceivingListItem.fromJson(r)).toList();
+        final receivingsList =
+            rows.map((r) => ReceivingListItem.fromJson(r)).toList();
 
         setState(() {
           _receivings.addAll(receivingsList);
@@ -317,7 +339,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                     backgroundColor: const Color(0xFF1E1E1E),
                     headerBackgroundColor: AppColors.primary,
                     headerForegroundColor: Colors.white,
-                    dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+                    dayForegroundColor:
+                        WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.selected)) {
                         return Colors.white;
                       }
@@ -326,19 +349,23 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                       }
                       return Colors.white;
                     }),
-                    dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+                    dayBackgroundColor:
+                        WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.selected)) {
                         return AppColors.primary;
                       }
                       return null;
                     }),
-                    todayForegroundColor: WidgetStateProperty.all(AppColors.primary),
-                    todayBackgroundColor: WidgetStateProperty.all(Colors.transparent),
+                    todayForegroundColor:
+                        WidgetStateProperty.all(AppColors.primary),
+                    todayBackgroundColor:
+                        WidgetStateProperty.all(Colors.transparent),
                     yearForegroundColor: WidgetStateProperty.all(Colors.white),
                     rangePickerBackgroundColor: const Color(0xFF1E1E1E),
                     rangePickerHeaderBackgroundColor: AppColors.primary,
                     rangePickerHeaderForegroundColor: Colors.white,
-                    rangeSelectionBackgroundColor: AppColors.primary.withOpacity(0.3),
+                    rangeSelectionBackgroundColor:
+                        AppColors.primary.withOpacity(0.3),
                   ),
                 )
               : ThemeData.light().copyWith(
@@ -352,7 +379,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                   datePickerTheme: DatePickerThemeData(
                     headerBackgroundColor: AppColors.primary,
                     headerForegroundColor: Colors.white,
-                    rangeSelectionBackgroundColor: AppColors.primary.withOpacity(0.2),
+                    rangeSelectionBackgroundColor:
+                        AppColors.primary.withOpacity(0.2),
                   ),
                 ),
           child: child!,
@@ -363,7 +391,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
     if (picked != null) {
       setState(() {
         _startDate = picked.start;
-        _endDate = DateTime(picked.end.year, picked.end.month, picked.end.day, 23, 59, 59);
+        _endDate = DateTime(
+            picked.end.year, picked.end.month, picked.end.day, 23, 59, 59);
       });
       _loadReceivings();
     }
@@ -372,7 +401,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
   String _formatDateRange() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final startDay = DateTime(_startDate.year, _startDate.month, _startDate.day);
+    final startDay =
+        DateTime(_startDate.year, _startDate.month, _startDate.day);
     final endDay = DateTime(_endDate.year, _endDate.month, _endDate.day);
 
     if (startDay == today && endDay == today) {
@@ -420,12 +450,14 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
         foregroundColor: Colors.white,
         actions: [
           // Location selector - show if user has locations
-          if (locationProvider.allowedLocations.isNotEmpty && locationProvider.selectedLocation != null)
+          if (locationProvider.allowedLocations.isNotEmpty &&
+              locationProvider.selectedLocation != null)
             Center(
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 160),
                 margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(8),
@@ -436,17 +468,22 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.location_on, size: 16, color: Colors.white),
+                      const Icon(Icons.location_on,
+                          size: 16, color: Colors.white),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
                           locationProvider.selectedLocation!.locationName,
-                          style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w500),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w500),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                         ),
                       ),
-                      const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white),
+                      const Icon(Icons.arrow_drop_down,
+                          size: 18, color: Colors.white),
                     ],
                   ),
                   onSelected: (location) async {
@@ -459,11 +496,15 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                             child: Row(
                               children: [
                                 Icon(
-                                  location.locationId == locationProvider.selectedLocation?.locationId
+                                  location.locationId ==
+                                          locationProvider
+                                              .selectedLocation?.locationId
                                       ? Icons.check_circle
                                       : Icons.radio_button_unchecked,
                                   size: 20,
-                                  color: location.locationId == locationProvider.selectedLocation?.locationId
+                                  color: location.locationId ==
+                                          locationProvider
+                                              .selectedLocation?.locationId
                                       ? AppColors.primary
                                       : Colors.grey,
                                 ),
@@ -471,10 +512,14 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                 Text(
                                   location.locationName,
                                   style: TextStyle(
-                                    color: location.locationId == locationProvider.selectedLocation?.locationId
+                                    color: location.locationId ==
+                                            locationProvider
+                                                .selectedLocation?.locationId
                                         ? AppColors.primary
                                         : Colors.black87,
-                                    fontWeight: location.locationId == locationProvider.selectedLocation?.locationId
+                                    fontWeight: location.locationId ==
+                                            locationProvider
+                                                .selectedLocation?.locationId
                                         ? FontWeight.bold
                                         : FontWeight.normal,
                                   ),
@@ -516,7 +561,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                             ),
                           ),
                           icon: const Icon(Icons.summarize, size: 18),
-                          label: const Text('Summary', style: TextStyle(fontSize: 13)),
+                          label: const Text('Summary',
+                              style: TextStyle(fontSize: 13)),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -532,7 +578,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                             ),
                           ),
                           icon: const Icon(Icons.analytics, size: 18),
-                          label: const Text('Summary 2', style: TextStyle(fontSize: 13)),
+                          label: const Text('Summary 2',
+                              style: TextStyle(fontSize: 13)),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -548,7 +595,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                             ),
                           ),
                           icon: const Icon(Icons.store, size: 18),
-                          label: const Text('MS', style: TextStyle(fontSize: 13)),
+                          label:
+                              const Text('MS', style: TextStyle(fontSize: 13)),
                         ),
                       ),
                     ],
@@ -564,7 +612,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
             child: InkWell(
               onTap: _selectDateRange,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : Colors.white,
                   borderRadius: BorderRadius.circular(8),
@@ -572,7 +621,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.calendar_today, color: AppColors.primary, size: 20),
+                    Icon(Icons.calendar_today,
+                        color: AppColors.primary, size: 20),
                     const SizedBox(width: 12),
                     Text(
                       _formatDateRange(),
@@ -642,6 +692,68 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
               ),
             ),
 
+          if (_pendingReceivings.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PENDING SYNC (${_pendingReceivings.length})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.orange.shade800,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ..._pendingReceivings.map((row) {
+                    final isFailed = row['sync_status'] == 2;
+                    final total = (row['total'] as num?)?.toDouble() ?? 0;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (isFailed ? Colors.red : Colors.orange)
+                            .withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: (isFailed ? Colors.red : Colors.orange)
+                                .withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isFailed
+                                ? Icons.error_outline
+                                : Icons.hourglass_empty,
+                            color:
+                                isFailed ? Colors.red : Colors.orange.shade800,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              isFailed
+                                  ? 'Failed to sync -- will retry'
+                                  : 'Saved offline -- not yet sent',
+                              style: TextStyle(
+                                  fontSize: 13, color: Colors.grey.shade700),
+                            ),
+                          ),
+                          Text(
+                            '${NumberFormat('#,##0').format(total)} TSh',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+
           // List
           Expanded(
             child: _isLoading
@@ -665,7 +777,7 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                           ],
                         ),
                       )
-                    : _receivings.isEmpty
+                    : _receivings.isEmpty && _pendingReceivings.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -695,7 +807,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                             onRefresh: _onRefresh,
                             child: ListView.builder(
                               controller: _scrollController,
-                              itemCount: _receivings.length + (_isLoadingMore ? 1 : 0),
+                              itemCount:
+                                  _receivings.length + (_isLoadingMore ? 1 : 0),
                               itemBuilder: (context, index) {
                                 if (index >= _receivings.length) {
                                   return const Padding(
@@ -733,13 +846,15 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                       ),
                                     ),
                                     subtitle: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         const SizedBox(height: 4),
                                         Row(
                                           children: [
                                             Icon(Icons.receipt_outlined,
-                                                size: 14, color: Colors.grey.shade600),
+                                                size: 14,
+                                                color: Colors.grey.shade600),
                                             const SizedBox(width: 4),
                                             Text(
                                               'RECV #${receiving.receivingId}',
@@ -748,7 +863,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                                 color: Colors.grey.shade700,
                                               ),
                                             ),
-                                            if (receiving.reference.isNotEmpty) ...[
+                                            if (receiving
+                                                .reference.isNotEmpty) ...[
                                               const SizedBox(width: 8),
                                               Text(
                                                 '" ${receiving.reference}',
@@ -764,11 +880,13 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                         Row(
                                           children: [
                                             Icon(Icons.access_time,
-                                                size: 14, color: Colors.grey.shade600),
+                                                size: 14,
+                                                color: Colors.grey.shade600),
                                             const SizedBox(width: 4),
                                             Expanded(
                                               child: Text(
-                                                _formatDate(receiving.receivingTime),
+                                                _formatDate(
+                                                    receiving.receivingTime),
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   color: Colors.grey.shade600,
@@ -784,13 +902,15 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                           runSpacing: 4,
                                           children: [
                                             Container(
-                                              padding: const EdgeInsets.symmetric(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
                                                 horizontal: 8,
                                                 vertical: 4,
                                               ),
                                               decoration: BoxDecoration(
                                                 color: AppColors.primary,
-                                                borderRadius: BorderRadius.circular(4),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
                                               ),
                                               child: Text(
                                                 '${receiving.totalItems} items',
@@ -802,13 +922,15 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                               ),
                                             ),
                                             Container(
-                                              padding: const EdgeInsets.symmetric(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
                                                 horizontal: 8,
                                                 vertical: 4,
                                               ),
                                               decoration: BoxDecoration(
                                                 color: AppColors.secondary,
-                                                borderRadius: BorderRadius.circular(4),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
                                               ),
                                               child: Text(
                                                 receiving.paymentType,
@@ -824,8 +946,10 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                                       ],
                                     ),
                                     trailing: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       children: [
                                         Text(
                                           _formatCurrency(receiving.totalCost),
@@ -855,7 +979,8 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
       floatingActionButton: Consumer<PermissionProvider>(
         builder: (context, permissionProvider, child) {
           // Check receivings_add permission
-          final hasAddPermission = permissionProvider.hasPermission(PermissionIds.receivingsAdd);
+          final hasAddPermission =
+              permissionProvider.hasPermission(PermissionIds.receivingsAdd);
 
           if (!hasAddPermission) return const SizedBox.shrink();
 
@@ -913,9 +1038,17 @@ class _ReceivingsListScreenState extends State<ReceivingsListScreen> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      SkeletonLoader(width: 60, height: 20, borderRadius: 4, isDark: isDark),
+                      SkeletonLoader(
+                          width: 60,
+                          height: 20,
+                          borderRadius: 4,
+                          isDark: isDark),
                       const SizedBox(width: 8),
-                      SkeletonLoader(width: 50, height: 20, borderRadius: 4, isDark: isDark),
+                      SkeletonLoader(
+                          width: 50,
+                          height: 20,
+                          borderRadius: 4,
+                          isDark: isDark),
                     ],
                   ),
                 ],

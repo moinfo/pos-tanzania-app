@@ -27,6 +27,10 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
 
   List<Sale> _sales = [];
   List<Sale> _filteredSales = [];
+  // Sales made offline and not yet synced -- Sales History only caches what
+  // the server already knows about, so without this a sale made offline
+  // would vanish from the list until it actually syncs.
+  List<Map<String, dynamic>> _pendingSales = [];
   bool _isLoading = false;
   bool _hasMore = true;
   int _offset = 0;
@@ -64,16 +68,84 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     super.dispose();
   }
 
+  /// What a still-pending (not yet synced) sale actually contains -- the
+  /// normal sale-details screen can't show this offline since it fetches by
+  /// server ID, which a pending sale doesn't have yet. This reads the items
+  /// straight out of the local sale_items table instead.
+  Future<void> _showPendingSaleItems(Map<String, dynamic> saleRow) async {
+    final offlineProvider = context.read<OfflineProvider>();
+    final items =
+        await offlineProvider.getPendingSaleItems(saleRow['id'] as int);
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sale Items (Pending Sync)'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: items.isEmpty
+              ? const Text('No items found for this sale.')
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: items.map((item) {
+                    final qty =
+                        (item['quantity_purchased'] as num?)?.toDouble() ?? 0;
+                    final unitPrice =
+                        (item['item_unit_price'] as num?)?.toDouble() ?? 0;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item['item_name'] as String? ?? 'Item',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Text(
+                              'x${qty.toStringAsFixed(qty == qty.roundToDouble() ? 0 : 1)}'),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 90,
+                            child: Text(
+                              '${_currencyFormat.format(qty * unitPrice)} TSh',
+                              textAlign: TextAlign.end,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _filterSales() {
     setState(() {
       _filteredSales = _sales.where((sale) {
         // Search filter
         final matchesSearch = _searchQuery.isEmpty ||
-            (sale.customerName?.toLowerCase().contains(_searchQuery.toLowerCase()) ?? false);
+            (sale.customerName
+                    ?.toLowerCase()
+                    .contains(_searchQuery.toLowerCase()) ??
+                false);
 
         // Payment type filter
         final matchesPayment = _paymentFilter == 'All' ||
-            (sale.paymentType?.toLowerCase().contains(_paymentFilter.toLowerCase()) ?? false);
+            (sale.paymentType
+                    ?.toLowerCase()
+                    .contains(_paymentFilter.toLowerCase()) ??
+                false);
 
         return matchesSearch && matchesPayment;
       }).toList();
@@ -102,7 +174,17 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     // Location filtering isn't cached, so it's simply unavailable offline;
     // date range and search still work against the cache.
     final offlineProvider = context.read<OfflineProvider>();
-    if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.isInitialized) {
+    final isFirstPage = _offset == 0;
+    if (isFirstPage) {
+      final locationProvider = context.read<LocationProvider>();
+      _pendingSales = offlineProvider.isInitialized
+          ? await offlineProvider.getUnsyncedSales(
+              stockLocationId: locationProvider.selectedLocation?.locationId)
+          : [];
+    }
+
+    if (!context.read<ConnectivityProvider>().isOnline &&
+        offlineProvider.isInitialized) {
       final rows = await offlineProvider.database?.getCachedSalesHistory(
             startDate: _startDate,
             endDate: _endDate,
@@ -110,16 +192,24 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
             offset: _offset,
           ) ??
           [];
-      final salesList = rows.map((r) => Sale.fromJson(r)).toList();
 
-      setState(() {
-        _sales.addAll(salesList);
-        _offset += salesList.length;
-        _hasMore = salesList.length >= _limit;
-        _isLoading = false;
-      });
-      _filterSales();
-      return;
+      // Empty cache page isn't proof there's really no network -- the
+      // connectivity flag is a hint (interface-up check), not a guarantee of
+      // reachability (see sales_screen.dart's item search for the same
+      // issue). Only trust it enough to stop here on the first page; a later
+      // page coming back empty legitimately means "end of cached history".
+      if (rows.isNotEmpty || !isFirstPage) {
+        final salesList = rows.map((r) => Sale.fromJson(r)).toList();
+
+        setState(() {
+          _sales.addAll(salesList);
+          _offset += salesList.length;
+          _hasMore = salesList.length >= _limit;
+          _isLoading = false;
+        });
+        _filterSales();
+        return;
+      }
     }
 
     final locationProvider = context.read<LocationProvider>();
@@ -232,11 +322,13 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
         foregroundColor: Colors.white,
         actions: [
           // Location selector
-          if (locationProvider.allowedLocations.isNotEmpty && locationProvider.selectedLocation != null)
+          if (locationProvider.allowedLocations.isNotEmpty &&
+              locationProvider.selectedLocation != null)
             Center(
               child: Container(
                 margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(8),
@@ -247,14 +339,19 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.location_on, size: 18, color: Colors.white),
+                      const Icon(Icons.location_on,
+                          size: 18, color: Colors.white),
                       const SizedBox(width: 6),
                       Text(
                         locationProvider.selectedLocation!.locationName,
-                        style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.w500),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.arrow_drop_down, size: 20, color: Colors.white),
+                      const Icon(Icons.arrow_drop_down,
+                          size: 20, color: Colors.white),
                     ],
                   ),
                   onSelected: (location) async {
@@ -267,11 +364,15 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                             child: Row(
                               children: [
                                 Icon(
-                                  location.locationId == locationProvider.selectedLocation?.locationId
+                                  location.locationId ==
+                                          locationProvider
+                                              .selectedLocation?.locationId
                                       ? Icons.check_circle
                                       : Icons.radio_button_unchecked,
                                   size: 20,
-                                  color: location.locationId == locationProvider.selectedLocation?.locationId
+                                  color: location.locationId ==
+                                          locationProvider
+                                              .selectedLocation?.locationId
                                       ? AppColors.primary
                                       : Colors.grey,
                                 ),
@@ -279,10 +380,18 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                                 Text(
                                   location.locationName,
                                   style: TextStyle(
-                                    color: location.locationId == locationProvider.selectedLocation?.locationId
-                                        ? (isDark ? AppColors.darkText : AppColors.primary)
-                                        : (isDark ? AppColors.darkText : Colors.black87),
-                                    fontWeight: location.locationId == locationProvider.selectedLocation?.locationId
+                                    color: location.locationId ==
+                                            locationProvider
+                                                .selectedLocation?.locationId
+                                        ? (isDark
+                                            ? AppColors.darkText
+                                            : AppColors.primary)
+                                        : (isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87),
+                                    fontWeight: location.locationId ==
+                                            locationProvider
+                                                .selectedLocation?.locationId
                                         ? FontWeight.bold
                                         : FontWeight.normal,
                                   ),
@@ -370,7 +479,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
                   ),
                   onChanged: (value) {
                     setState(() => _searchQuery = value);
@@ -436,6 +546,77 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
             ),
           ),
 
+          if (_pendingSales.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PENDING SYNC (${_pendingSales.length})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.orange.shade800,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ..._pendingSales.map((row) {
+                    final isFailed = row['sync_status'] == 2;
+                    final total = (row['total'] as num?)?.toDouble() ?? 0;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _showPendingSaleItems(row),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: (isFailed ? Colors.red : Colors.orange)
+                              .withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: (isFailed ? Colors.red : Colors.orange)
+                                  .withValues(alpha: 0.4)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isFailed
+                                  ? Icons.error_outline
+                                  : Icons.hourglass_empty,
+                              color: isFailed
+                                  ? Colors.red
+                                  : Colors.orange.shade800,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                isFailed
+                                    ? 'Failed to sync -- will retry'
+                                    : 'Saved offline -- not yet sent',
+                                style: TextStyle(
+                                    fontSize: 13, color: Colors.grey.shade700),
+                              ),
+                            ),
+                            Text(
+                              '${_currencyFormat.format(total)} TSh',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(Icons.chevron_right,
+                                size: 18, color: Colors.grey.shade400),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+
           // Sales summary
           if (_sales.isNotEmpty)
             Container(
@@ -444,15 +625,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   _SummaryCard(
-                    label: _paymentFilter != 'All' ? '$_paymentFilter Sales' : 'Total Sales',
+                    label: _paymentFilter != 'All'
+                        ? '$_paymentFilter Sales'
+                        : 'Total Sales',
                     value: (_paymentFilter != 'All' || _searchQuery.isNotEmpty)
                         ? _filteredSales.length.toString()
                         : _sales.length.toString(),
                     icon: Icons.receipt_long,
                   ),
                   _SummaryCard(
-                    label: _paymentFilter != 'All' ? '$_paymentFilter Amount' : 'Total Amount',
-                    value: '${_currencyFormat.format((_paymentFilter != 'All' || _searchQuery.isNotEmpty) ? _filteredSales.fold<double>(0, (sum, s) => sum + s.total) : _sales.fold<double>(0, (sum, s) => sum + s.total))} TSh',
+                    label: _paymentFilter != 'All'
+                        ? '$_paymentFilter Amount'
+                        : 'Total Amount',
+                    value:
+                        '${_currencyFormat.format((_paymentFilter != 'All' || _searchQuery.isNotEmpty) ? _filteredSales.fold<double>(0, (sum, s) => sum + s.total) : _sales.fold<double>(0, (sum, s) => sum + s.total))} TSh',
                     icon: Icons.attach_money,
                   ),
                 ],
@@ -461,26 +647,31 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
 
           // Sales list
           Expanded(
-            child: _sales.isEmpty && !_isLoading
+            child: _sales.isEmpty && _pendingSales.isEmpty && !_isLoading
                 ? const Center(
                     child: Text('No sales found for this period'),
                   )
-                : (_searchQuery.isNotEmpty || _paymentFilter != 'All') && _filteredSales.isEmpty
+                : (_searchQuery.isNotEmpty || _paymentFilter != 'All') &&
+                        _filteredSales.isEmpty
                     ? const Center(
                         child: Text('No sales match your search/filter'),
                       )
                     : RefreshIndicator(
                         onRefresh: () => _loadSales(refresh: true),
                         child: ListView.builder(
-                          itemCount: (_searchQuery.isNotEmpty || _paymentFilter != 'All'
+                          itemCount: (_searchQuery.isNotEmpty ||
+                                  _paymentFilter != 'All'
                               ? _filteredSales.length
                               : _sales.length + (_hasMore ? 1 : 0)),
                           itemBuilder: (context, index) {
-                            final displayList = (_searchQuery.isNotEmpty || _paymentFilter != 'All')
+                            final displayList = (_searchQuery.isNotEmpty ||
+                                    _paymentFilter != 'All')
                                 ? _filteredSales
                                 : _sales;
 
-                            if (index == _sales.length && (_searchQuery.isEmpty && _paymentFilter == 'All')) {
+                            if (index == _sales.length &&
+                                (_searchQuery.isEmpty &&
+                                    _paymentFilter == 'All')) {
                               // Load more indicator (only when not filtering)
                               if (!_isLoading) {
                                 _loadSales();
@@ -496,112 +687,121 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                             final sale = displayList[index];
                             // Check if sale has any offer items (from API response)
                             final hasOfferItems = sale.hasOfferItems == true;
-                        return Card(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
-                          ),
-                          color: isDark ? AppColors.darkCard : Colors.white,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: AppColors.primary,
-                              radius: 24,
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    '#${sale.saleId}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
+                            return Card(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 4,
                               ),
-                            ),
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    sale.customerName ?? 'Walk-in',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? AppColors.darkText : AppColors.text,
-                                    ),
-                                  ),
-                                ),
-                                if (hasOfferItems)
-                                  Container(
-                                    margin: const EdgeInsets.only(left: 8),
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.success,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.card_giftcard,
-                                          size: 14,
+                              color: isDark ? AppColors.darkCard : Colors.white,
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: AppColors.primary,
+                                  radius: 24,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '#${sale.saleId}',
+                                        style: const TextStyle(
                                           color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
                                         ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'OFFER',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                              ],
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _dateFormat.format(DateTime.parse(sale.saleTime)),
-                                  style: TextStyle(
-                                    color: isDark ? AppColors.darkTextLight : Colors.grey[600],
-                                  ),
                                 ),
-                                if (sale.paymentType != null)
-                                  Text(
-                                    sale.paymentType!,
-                                    style: TextStyle(
-                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                      fontSize: 12,
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        sale.customerName ?? 'Walk-in',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? AppColors.darkText
+                                              : AppColors.text,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '${_currencyFormat.format(sale.total)} TSh',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                    color: AppColors.primary,
-                                  ),
+                                    if (hasOfferItems)
+                                      Container(
+                                        margin: const EdgeInsets.only(left: 8),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.success,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.card_giftcard,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              'OFFER',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                _getSaleStatusBadge(sale.saleStatus),
-                              ],
-                            ),
-                            onTap: () => _viewSaleDetails(sale),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _dateFormat.format(
+                                          DateTime.parse(sale.saleTime)),
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkTextLight
+                                            : Colors.grey[600],
+                                      ),
+                                    ),
+                                    if (sale.paymentType != null)
+                                      Text(
+                                        sale.paymentType!,
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? Colors.grey[400]
+                                              : Colors.grey[600],
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                trailing: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      '${_currencyFormat.format(sale.total)} TSh',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                    _getSaleStatusBadge(sale.saleStatus),
+                                  ],
+                                ),
+                                onTap: () => _viewSaleDetails(sale),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
           ),
         ],
       ),
@@ -755,7 +955,9 @@ class SaleDetailsSheet extends StatelessWidget {
                           onPressed: () => _shareReceipt(context, sale),
                         ),
                         IconButton(
-                          icon: Icon(Icons.close, color: isDark ? AppColors.darkText : AppColors.text),
+                          icon: Icon(Icons.close,
+                              color:
+                                  isDark ? AppColors.darkText : AppColors.text),
                           onPressed: () => Navigator.pop(context),
                         ),
                       ],
@@ -808,153 +1010,179 @@ class SaleDetailsSheet extends StatelessWidget {
                     if (sale.items != null)
                       ...sale.items!.map((item) {
                         // Detect free offer items by unitPrice = 0 or quantityOfferFree flag
-                        final isFreeItem = item.unitPrice == 0 || item.quantityOfferFree == true;
+                        final isFreeItem = item.unitPrice == 0 ||
+                            item.quantityOfferFree == true;
 
                         return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            color: isFreeItem
-                                ? (isDark ? AppColors.success.withOpacity(0.15) : AppColors.success.withOpacity(0.08))
-                                : (isDark ? AppColors.darkBackground : Colors.white),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          item.itemName,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          color: isFreeItem
+                              ? (isDark
+                                  ? AppColors.success.withOpacity(0.15)
+                                  : AppColors.success.withOpacity(0.08))
+                              : (isDark
+                                  ? AppColors.darkBackground
+                                  : Colors.white),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item.itemName,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? AppColors.darkText
+                                              : AppColors.text,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isFreeItem)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.success,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: const Text(
+                                          'FREE',
                                           style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.white,
                                             fontWeight: FontWeight.bold,
-                                            color: isDark ? AppColors.darkText : AppColors.text,
                                           ),
                                         ),
                                       ),
-                                      if (isFreeItem)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.success,
-                                            borderRadius: BorderRadius.circular(12),
-                                          ),
-                                          child: const Text(
-                                            'FREE',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        '${item.quantity.toStringAsFixed(0)} x '
-                                        '${currencyFormat.format(item.unitPrice)} TSh',
-                                        style: TextStyle(
-                                          color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                        ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      '${item.quantity.toStringAsFixed(0)} x '
+                                      '${currencyFormat.format(item.unitPrice)} TSh',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkTextLight
+                                            : AppColors.textLight,
                                       ),
-                                      Text(
-                                        '${currencyFormat.format(item.subtotal)} TSh',
-                                        style: TextStyle(
-                                          color: isDark ? Colors.grey[400] : Colors.grey,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  // Show if this item was a free offer item
-                                  if (isFreeItem) ...[
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.success.withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: AppColors.success.withOpacity(0.4),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.card_giftcard,
-                                            size: 14,
-                                            color: AppColors.success,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'FREE (Quantity Offer)',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.success,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
+                                    ),
+                                    Text(
+                                      '${currencyFormat.format(item.subtotal)} TSh',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? Colors.grey[400]
+                                            : Colors.grey,
                                       ),
                                     ),
                                   ],
-                                  if (item.discount > 0) ...[
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                ),
+                                // Show if this item was a free offer item
+                                if (isFreeItem) ...[
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.success.withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color:
+                                            AppColors.success.withOpacity(0.4),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Text(
-                                          'Discount:',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.error,
-                                          ),
+                                        Icon(
+                                          Icons.card_giftcard,
+                                          size: 14,
+                                          color: AppColors.success,
                                         ),
+                                        const SizedBox(width: 4),
                                         Text(
-                                          '- ${currencyFormat.format(item.discount)} TSh',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.error,
-                                            fontWeight: FontWeight.bold,
+                                          'FREE (Quantity Offer)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.success,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ],
-                                  Divider(height: 12, color: isDark ? Colors.grey[700] : Colors.grey[300]),
+                                  ),
+                                ],
+                                if (item.discount > 0) ...[
+                                  const SizedBox(height: 4),
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        'Line Total:',
+                                      const Text(
+                                        'Discount:',
                                         style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: isDark ? AppColors.darkText : AppColors.text,
+                                          fontSize: 12,
+                                          color: AppColors.error,
                                         ),
                                       ),
                                       Text(
-                                        '${currencyFormat.format(item.lineTotal)} TSh',
+                                        '- ${currencyFormat.format(item.discount)} TSh',
                                         style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.error,
                                           fontWeight: FontWeight.bold,
-                                          color: AppColors.primary,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ],
-                              ),
+                                Divider(
+                                    height: 12,
+                                    color: isDark
+                                        ? Colors.grey[700]
+                                        : Colors.grey[300]),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Line Total:',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : AppColors.text,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${currencyFormat.format(item.lineTotal)} TSh',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          );
+                          ),
+                        );
                       }),
                     const SizedBox(height: 16),
 
                     // Totals
                     Card(
-                      color: isDark ? AppColors.darkBackground : AppColors.primary.withOpacity(0.1),
+                      color: isDark
+                          ? AppColors.darkBackground
+                          : AppColors.primary.withOpacity(0.1),
                       child: Padding(
                         padding: const EdgeInsets.all(16.0),
                         child: Column(
@@ -962,14 +1190,26 @@ class SaleDetailsSheet extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text('Subtotal:', style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
-                                Text('${currencyFormat.format(sale.subtotal)} TSh', style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
+                                Text('Subtotal:',
+                                    style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : AppColors.text)),
+                                Text(
+                                    '${currencyFormat.format(sale.subtotal)} TSh',
+                                    style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : AppColors.text)),
                               ],
                             ),
-                            if (sale.items != null && sale.items!.any((item) => item.discount > 0)) ...[
+                            if (sale.items != null &&
+                                sale.items!
+                                    .any((item) => item.discount > 0)) ...[
                               const SizedBox(height: 4),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
                                     'Total Discount:',
@@ -989,11 +1229,24 @@ class SaleDetailsSheet extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text('Tax:', style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
-                                Text('${currencyFormat.format(sale.taxTotal)} TSh', style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text)),
+                                Text('Tax:',
+                                    style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : AppColors.text)),
+                                Text(
+                                    '${currencyFormat.format(sale.taxTotal)} TSh',
+                                    style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : AppColors.text)),
                               ],
                             ),
-                            Divider(height: 16, color: isDark ? Colors.grey[600] : Colors.grey[300]),
+                            Divider(
+                                height: 16,
+                                color: isDark
+                                    ? Colors.grey[600]
+                                    : Colors.grey[300]),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
@@ -1002,7 +1255,9 @@ class SaleDetailsSheet extends StatelessWidget {
                                   style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
-                                    color: isDark ? AppColors.darkText : AppColors.text,
+                                    color: isDark
+                                        ? AppColors.darkText
+                                        : AppColors.text,
                                   ),
                                 ),
                                 Text(
@@ -1033,7 +1288,9 @@ class SaleDetailsSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       ...sale.payments!.map((payment) => Card(
-                            color: isDark ? AppColors.darkBackground : Colors.white,
+                            color: isDark
+                                ? AppColors.darkBackground
+                                : Colors.white,
                             child: ListTile(
                               leading: Icon(
                                 _getPaymentIcon(payment.paymentType),
@@ -1041,13 +1298,18 @@ class SaleDetailsSheet extends StatelessWidget {
                               ),
                               title: Text(
                                 payment.paymentType,
-                                style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text),
+                                style: TextStyle(
+                                    color: isDark
+                                        ? AppColors.darkText
+                                        : AppColors.text),
                               ),
                               trailing: Text(
                                 '${currencyFormat.format(payment.amount)} TSh',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? AppColors.darkText : AppColors.text,
+                                  color: isDark
+                                      ? AppColors.darkText
+                                      : AppColors.text,
                                 ),
                               ),
                             ),
@@ -1073,7 +1335,8 @@ class SaleDetailsSheet extends StatelessWidget {
               SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
               ),
               SizedBox(width: 12),
               Text('Preparing receipt...'),
@@ -1111,7 +1374,8 @@ class SaleDetailsSheet extends StatelessWidget {
               SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
               ),
               SizedBox(width: 12),
               Text('Preparing receipt...'),
@@ -1143,8 +1407,10 @@ class SaleDetailsSheet extends StatelessWidget {
     final type = paymentType.toLowerCase();
     if (type.contains('cash')) return Icons.money;
     if (type.contains('card')) return Icons.credit_card;
-    if (type.contains('lipa') || type.contains('namba')) return Icons.phone_android;
-    if (type.contains('credit') || type.contains('due')) return Icons.account_balance_wallet;
+    if (type.contains('lipa') || type.contains('namba'))
+      return Icons.phone_android;
+    if (type.contains('credit') || type.contains('due'))
+      return Icons.account_balance_wallet;
     return Icons.payment;
   }
 }
@@ -1154,7 +1420,8 @@ class _InfoRow extends StatelessWidget {
   final String value;
   final bool isDark;
 
-  const _InfoRow({required this.label, required this.value, this.isDark = false});
+  const _InfoRow(
+      {required this.label, required this.value, this.isDark = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1240,7 +1507,9 @@ class _PaymentFilterChip extends StatelessWidget {
           color: isSelected ? AppColors.primary : Colors.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.primary.withOpacity(0.3),
+            color: isSelected
+                ? AppColors.primary
+                : AppColors.primary.withOpacity(0.3),
           ),
         ),
         child: Text(

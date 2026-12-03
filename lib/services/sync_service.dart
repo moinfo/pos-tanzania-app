@@ -59,8 +59,8 @@ class SyncService {
   SyncService._({
     required DatabaseService dbService,
     required ApiService apiService,
-  }) : _dbService = dbService,
-       _apiService = apiService;
+  })  : _dbService = dbService,
+        _apiService = apiService;
 
   /// Get singleton instance
   static SyncService getInstance({
@@ -83,7 +83,8 @@ class SyncService {
 
     try {
       // Listen to connectivity changes
-      _connectivitySubscription = Connectivity().onConnectivityChanged.listen((result) {
+      _connectivitySubscription =
+          Connectivity().onConnectivityChanged.listen((result) {
         _handleConnectivityChange(result);
       });
     } catch (e) {
@@ -108,11 +109,13 @@ class SyncService {
   }
 
   /// Handle connectivity changes
-  Future<void> _handleConnectivityChange(List<ConnectivityResult> results) async {
+  Future<void> _handleConnectivityChange(
+      List<ConnectivityResult> results) async {
     // connectivity_plus v6: online when any active (non-none) connection exists
     final hasConnection = results.any((r) => r != ConnectivityResult.none);
 
-    debugPrint('SyncService: Connectivity changed - hasConnection: $hasConnection');
+    debugPrint(
+        'SyncService: Connectivity changed - hasConnection: $hasConnection');
 
     if (hasConnection && !_isSyncing) {
       // Trigger sync when connection is restored
@@ -142,17 +145,6 @@ class SyncService {
     onSyncStatusChanged?.call(status);
   }
 
-  /// Check if online
-  Future<bool> _isOnline() async {
-    try {
-      final results = await Connectivity().checkConnectivity();
-      return results.any((r) => r != ConnectivityResult.none);
-    } catch (e) {
-      debugPrint('SyncService: Error checking connectivity - $e');
-      return true; // Assume online if check fails
-    }
-  }
-
   /// Sync all pending items
   Future<void> syncAll() async {
     if (_isSyncing) {
@@ -160,11 +152,15 @@ class SyncService {
       return;
     }
 
-    // Check connectivity first
-    if (!await _isOnline()) {
-      debugPrint('SyncService: No connectivity, skipping sync');
-      return;
-    }
+    // Deliberately not gating on a connectivity pre-check here (this used to
+    // call its own separate Connectivity().checkConnectivity(), independent
+    // of ConnectivityProvider): connectivity_plus's interface-level signal
+    // has been observed to report "no connection" on iOS Simulator while the
+    // device could actually reach the API fine, which silently skipped every
+    // sync attempt. Each per-entity sync below already wraps its API call in
+    // try/catch and leaves the item pending/failed with a bumped retry count
+    // on a genuine network error, so a real offline device fails safely
+    // without this pre-check -- it was only ever a (wrong, here) guess.
 
     _isSyncing = true;
     _setStatus(SyncStatus.syncing);
@@ -194,8 +190,10 @@ class SyncService {
 
   /// Sync pending sales
   Future<void> _syncSales() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'sale');
-    debugPrint('SyncService: Found ${pendingItems.length} pending sales to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'sale');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending sales to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -238,7 +236,8 @@ class SyncService {
           await _dbService.removeSyncQueueItem(item['id'] as int);
 
           // Log success
-          await _dbService.addSyncLog('sale', entityId, serverSaleId, 'create', 'success');
+          await _dbService.addSyncLog(
+              'sale', entityId, serverSaleId, 'create', 'success');
 
           // Notify
           onItemSynced?.call(SyncResult(
@@ -248,7 +247,8 @@ class SyncService {
             serverId: serverSaleId,
           ));
 
-          debugPrint('SyncService: Sale $entityId synced successfully (server ID: $serverSaleId)');
+          debugPrint(
+              'SyncService: Sale $entityId synced successfully (server ID: $serverSaleId)');
         } else {
           throw Exception(response.message ?? 'Unknown error');
         }
@@ -263,10 +263,13 @@ class SyncService {
         );
 
         // Update sale sync status
-        await _dbService.updateSaleSyncStatus(entityId, DatabaseService.syncStatusFailed, error: e.toString());
+        await _dbService.updateSaleSyncStatus(
+            entityId, DatabaseService.syncStatusFailed,
+            error: e.toString());
 
         // Log failure
-        await _dbService.addSyncLog('sale', entityId, null, 'create', 'failed', message: e.toString());
+        await _dbService.addSyncLog('sale', entityId, null, 'create', 'failed',
+            message: e.toString());
 
         // Notify
         onItemSynced?.call(SyncResult(
@@ -281,7 +284,8 @@ class SyncService {
 
   /// Convert local sale data to Sale model for API
   Sale _convertLocalSaleToModel(Map<String, dynamic> localSale) {
-    final items = (localSale['items'] as List<Map<String, dynamic>>).map((item) {
+    final items =
+        (localSale['items'] as List<Map<String, dynamic>>).map((item) {
       return SaleItem(
         itemId: item['item_id'] as int,
         itemName: item['item_name'] as String? ?? '',
@@ -294,12 +298,14 @@ class SyncService {
         serialNumber: item['serialnumber'] as String?,
         stockLocationId: item['item_location'] as int?,
         quantityOfferId: item['quantity_offer_id'] as int?,
-        quantityOfferFree: (item['quantity_offer_free'] as num?)?.toDouble() != 0,
+        quantityOfferFree:
+            (item['quantity_offer_free'] as num?)?.toDouble() != 0,
         parentLine: item['parent_line'] as int?,
       );
     }).toList();
 
-    final payments = (localSale['payments'] as List<Map<String, dynamic>>).map((payment) {
+    final payments =
+        (localSale['payments'] as List<Map<String, dynamic>>).map((payment) {
       return SalePayment(
         paymentType: payment['payment_type'] as String,
         amount: (payment['payment_amount'] as num).toDouble(),
@@ -309,7 +315,8 @@ class SyncService {
     return Sale(
       customerId: localSale['customer_id'] as int?,
       employeeId: localSale['employee_id'] as int,
-      saleTime: localSale['sale_time'] as String? ?? DateTime.now().toIso8601String(),
+      saleTime:
+          localSale['sale_time'] as String? ?? DateTime.now().toIso8601String(),
       saleType: localSale['sale_type'] as int? ?? 0,
       saleStatus: localSale['sale_status'] as int? ?? 0,
       comment: localSale['comment'] as String?,
@@ -323,8 +330,10 @@ class SyncService {
 
   /// Sync pending expenses
   Future<void> _syncExpenses() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'expense');
-    debugPrint('SyncService: Found ${pendingItems.length} pending expenses to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'expense');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending expenses to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -341,7 +350,8 @@ class SyncService {
 
       try {
         // Get expense from local DB
-        final expenses = await _dbService.query('expenses', where: 'id = ?', whereArgs: [entityId]);
+        final expenses = await _dbService
+            .query('expenses', where: 'id = ?', whereArgs: [entityId]);
         if (expenses.isEmpty) {
           await _dbService.removeSyncQueueItem(item['id'] as int);
           continue;
@@ -383,7 +393,8 @@ class SyncService {
           await _dbService.removeSyncQueueItem(item['id'] as int);
 
           // Log success
-          await _dbService.addSyncLog('expense', entityId, serverExpenseId, 'create', 'success');
+          await _dbService.addSyncLog(
+              'expense', entityId, serverExpenseId, 'create', 'success');
 
           debugPrint('SyncService: Expense $entityId synced successfully');
         } else {
@@ -403,8 +414,10 @@ class SyncService {
 
   /// Sync pending receivings
   Future<void> _syncReceivings() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'receiving');
-    debugPrint('SyncService: Found ${pendingItems.length} pending receivings to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'receiving');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending receivings to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -421,17 +434,20 @@ class SyncService {
 
       try {
         // Get receiving and items from local DB
-        final receivings = await _dbService.query('receivings', where: 'id = ?', whereArgs: [entityId]);
+        final receivings = await _dbService
+            .query('receivings', where: 'id = ?', whereArgs: [entityId]);
         if (receivings.isEmpty) {
           await _dbService.removeSyncQueueItem(item['id'] as int);
           continue;
         }
 
         final receiving = receivings.first;
-        final localItems = await _dbService.query('receiving_items', where: 'receiving_id = ?', whereArgs: [entityId]);
+        final localItems = await _dbService.query('receiving_items',
+            where: 'receiving_id = ?', whereArgs: [entityId]);
 
         // Convert to Receiving model
-        final receivingModel = _convertLocalReceivingToModel(receiving, localItems);
+        final receivingModel =
+            _convertLocalReceivingToModel(receiving, localItems);
 
         // Send to server
         final response = await _apiService.createReceiving(receivingModel);
@@ -455,7 +471,8 @@ class SyncService {
           await _dbService.removeSyncQueueItem(item['id'] as int);
 
           // Log success
-          await _dbService.addSyncLog('receiving', entityId, serverReceivingId, 'create', 'success');
+          await _dbService.addSyncLog(
+              'receiving', entityId, serverReceivingId, 'create', 'success');
 
           debugPrint('SyncService: Receiving $entityId synced successfully');
         } else {
@@ -474,7 +491,8 @@ class SyncService {
   }
 
   /// Convert local receiving to Receiving model
-  Receiving _convertLocalReceivingToModel(Map<String, dynamic> localReceiving, List<Map<String, dynamic>> localItems) {
+  Receiving _convertLocalReceivingToModel(Map<String, dynamic> localReceiving,
+      List<Map<String, dynamic>> localItems) {
     final items = localItems.map((item) {
       return ReceivingItem(
         itemId: item['item_id'] as int,
@@ -488,20 +506,25 @@ class SyncService {
     }).toList();
 
     return Receiving(
-      supplierId: localReceiving['supplier_id'] as int,
+      supplierId: localReceiving['supplier_id'] as int?,
       employeeId: localReceiving['employee_id'] as int?,
       paymentType: localReceiving['payment_type'] as String? ?? 'Cash',
       reference: localReceiving['reference'] as String?,
       comment: localReceiving['comment'] as String?,
       stockLocation: localReceiving['stock_location_id'] as int? ?? 1,
       items: items,
+      mode: localReceiving['mode'] as String? ?? 'receive',
+      stockSource: localReceiving['stock_source'] as int?,
+      stockDestination: localReceiving['stock_destination'] as int?,
     );
   }
 
   /// Sync pending cash submissions
   Future<void> _syncCashSubmissions() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'cash_submission');
-    debugPrint('SyncService: Found ${pendingItems.length} pending cash submissions to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'cash_submission');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending cash submissions to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -517,7 +540,8 @@ class SyncService {
       }
 
       try {
-        final rows = await _dbService.query('cash_submissions', where: 'id = ?', whereArgs: [entityId]);
+        final rows = await _dbService
+            .query('cash_submissions', where: 'id = ?', whereArgs: [entityId]);
         if (rows.isEmpty) {
           await _dbService.removeSyncQueueItem(item['id'] as int);
           continue;
@@ -546,13 +570,16 @@ class SyncService {
           );
 
           await _dbService.removeSyncQueueItem(item['id'] as int);
-          await _dbService.addSyncLog('cash_submission', entityId, serverSubmissionId, 'create', 'success');
-          debugPrint('SyncService: Cash submission $entityId synced successfully');
+          await _dbService.addSyncLog('cash_submission', entityId,
+              serverSubmissionId, 'create', 'success');
+          debugPrint(
+              'SyncService: Cash submission $entityId synced successfully');
         } else {
           throw Exception(response.message ?? 'Unknown error');
         }
       } catch (e) {
-        debugPrint('SyncService: Failed to sync cash submission $entityId - $e');
+        debugPrint(
+            'SyncService: Failed to sync cash submission $entityId - $e');
 
         await _dbService.updateSyncQueueStatus(
           item['id'] as int,
@@ -565,8 +592,10 @@ class SyncService {
 
   /// Sync pending banking
   Future<void> _syncBanking() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'banking');
-    debugPrint('SyncService: Found ${pendingItems.length} pending banking to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'banking');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending banking to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -582,7 +611,8 @@ class SyncService {
       }
 
       try {
-        final banking = await _dbService.query('banking', where: 'id = ?', whereArgs: [entityId]);
+        final banking = await _dbService
+            .query('banking', where: 'id = ?', whereArgs: [entityId]);
         if (banking.isEmpty) {
           await _dbService.removeSyncQueueItem(item['id'] as int);
           continue;
@@ -635,8 +665,10 @@ class SyncService {
 
   /// Sync pending customer deposits
   Future<void> _syncCustomerDeposits() async {
-    final pendingItems = await _dbService.getPendingSyncItems(entityType: 'customer_deposit');
-    debugPrint('SyncService: Found ${pendingItems.length} pending customer deposits to sync');
+    final pendingItems =
+        await _dbService.getPendingSyncItems(entityType: 'customer_deposit');
+    debugPrint(
+        'SyncService: Found ${pendingItems.length} pending customer deposits to sync');
 
     for (final item in pendingItems) {
       final entityId = item['entity_id'] as int;
@@ -652,7 +684,8 @@ class SyncService {
       }
 
       try {
-        final deposits = await _dbService.query('customer_deposits', where: 'id = ?', whereArgs: [entityId]);
+        final deposits = await _dbService
+            .query('customer_deposits', where: 'id = ?', whereArgs: [entityId]);
         if (deposits.isEmpty) {
           await _dbService.removeSyncQueueItem(item['id'] as int);
           continue;
@@ -688,12 +721,14 @@ class SyncService {
           );
 
           await _dbService.removeSyncQueueItem(item['id'] as int);
-          debugPrint('SyncService: Customer deposit $entityId synced successfully');
+          debugPrint(
+              'SyncService: Customer deposit $entityId synced successfully');
         } else {
           throw Exception(response.message ?? 'Unknown error');
         }
       } catch (e) {
-        debugPrint('SyncService: Failed to sync customer deposit $entityId - $e');
+        debugPrint(
+            'SyncService: Failed to sync customer deposit $entityId - $e');
         await _dbService.updateSyncQueueStatus(
           item['id'] as int,
           DatabaseService.syncStatusPending,
@@ -712,7 +747,8 @@ class SyncService {
       whereArgs: [DatabaseService.syncStatusPending],
     );
 
-    debugPrint('SyncService: Found ${pendingDiscounts.length} one-time discounts to sync usage');
+    debugPrint(
+        'SyncService: Found ${pendingDiscounts.length} one-time discounts to sync usage');
 
     for (final discount in pendingDiscounts) {
       try {
@@ -801,6 +837,7 @@ class SyncService {
       [cutoffDate.toIso8601String()],
     );
 
-    debugPrint('SyncService: Cleaned up sync log entries older than $olderThanDays days');
+    debugPrint(
+        'SyncService: Cleaned up sync log entries older than $olderThanDays days');
   }
 }

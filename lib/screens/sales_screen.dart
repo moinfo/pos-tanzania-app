@@ -19,6 +19,7 @@ import '../widgets/app_bottom_navigation.dart';
 import '../widgets/permission_wrapper.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/offline_indicator.dart';
+import 'sales_history_screen.dart';
 import 'suspended_sheet_screen.dart';
 import 'suspended_sheet2_screen.dart';
 import 'suspended_sheet3_screen.dart';
@@ -106,7 +107,8 @@ class _SalesScreenState extends State<SalesScreen> {
     if (response.isSuccess && response.data != null) {
       setState(() {
         _items = response.data!;
-        _filteredItems = []; // Start with empty list - show items only when user searches
+        _filteredItems =
+            []; // Start with empty list - show items only when user searches
         _isLoading = false;
       });
     } else {
@@ -122,7 +124,8 @@ class _SalesScreenState extends State<SalesScreen> {
           _filteredItems = [];
           _isLoading = false;
         });
-        debugPrint('📴 Loaded ${_items.length} items from offline (API fallback)');
+        debugPrint(
+            '📴 Loaded ${_items.length} items from offline (API fallback)');
       } else {
         setState(() => _isLoading = false);
         if (mounted) {
@@ -147,7 +150,8 @@ class _SalesScreenState extends State<SalesScreen> {
     final offlineProvider = context.read<OfflineProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
-    debugPrint('🔍 Search query: "$query", locationId: $selectedLocationId, online: ${connectivityProvider.isOnline}, offlineInitialized: ${offlineProvider.isInitialized}');
+    debugPrint(
+        '🔍 Search query: "$query", locationId: $selectedLocationId, online: ${connectivityProvider.isOnline}, offlineInitialized: ${offlineProvider.isInitialized}');
 
     // Check if offline AND offline mode is initialized (enabled for this client)
     if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
@@ -158,10 +162,19 @@ class _SalesScreenState extends State<SalesScreen> {
       );
 
       debugPrint('📴 Offline search returned ${offlineItems.length} items');
-      setState(() {
-        _filteredItems = offlineItems.map((data) => Item.fromJson(data)).toList();
-      });
-      return;
+      if (offlineItems.isNotEmpty) {
+        setState(() {
+          _filteredItems =
+              offlineItems.map((data) => Item.fromJson(data)).toList();
+        });
+        return;
+      }
+      // Empty offline cache isn't proof there's really no network -- same
+      // reasoning as _loadItems() above: connectivityProvider.isOnline is a
+      // hint (interface-up check), not a guarantee of reachability, and an
+      // empty local item cache is the normal state since full item catalog
+      // caching was explicitly out of scope. Fall through to the real API
+      // call below rather than returning a hard empty result.
     }
 
     // Online - search via API
@@ -171,7 +184,8 @@ class _SalesScreenState extends State<SalesScreen> {
       locationId: selectedLocationId,
     );
 
-    debugPrint('📡 API response: success=${response.isSuccess}, itemCount=${response.data?.length ?? 0}, message=${response.message}');
+    debugPrint(
+        '📡 API response: success=${response.isSuccess}, itemCount=${response.data?.length ?? 0}, message=${response.message}');
 
     if (response.isSuccess && response.data != null) {
       setState(() {
@@ -187,7 +201,8 @@ class _SalesScreenState extends State<SalesScreen> {
       );
 
       setState(() {
-        _filteredItems = offlineItems.map((data) => Item.fromJson(data)).toList();
+        _filteredItems =
+            offlineItems.map((data) => Item.fromJson(data)).toList();
       });
     }
   }
@@ -223,7 +238,8 @@ class _SalesScreenState extends State<SalesScreen> {
         // Show error - out of stock
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${item.name} is out of stock at ${selectedLocation.locationName}!'),
+            content: Text(
+                '${item.name} is out of stock at ${selectedLocation.locationName}!'),
             backgroundColor: AppColors.error,
             duration: const Duration(seconds: 2),
           ),
@@ -265,7 +281,8 @@ class _SalesScreenState extends State<SalesScreen> {
     }
 
     // Add to cart with location-specific stock
-    saleProvider.addItem(item, quantity: 1, locationId: selectedLocation.locationId);
+    saleProvider.addItem(item,
+        quantity: 1, locationId: selectedLocation.locationId);
 
     // Show different messages for Leruma vs non-Leruma
     final successMessage = isLerumaClient
@@ -350,8 +367,10 @@ class _SalesScreenState extends State<SalesScreen> {
 
     try {
       final customerId = saleProvider.selectedCustomer?.personId;
-      debugPrint('Suspend sale: customer_id=$customerId, customer_name=${saleProvider.selectedCustomer?.fullName}');
-      debugPrint('Suspend sale: ${saleProvider.cartItems.length} items in cart');
+      debugPrint(
+          'Suspend sale: customer_id=$customerId, customer_name=${saleProvider.selectedCustomer?.fullName}');
+      debugPrint(
+          'Suspend sale: ${saleProvider.cartItems.length} items in cart');
 
       final response = await _apiService.suspendSale(
         items: saleProvider.cartItems,
@@ -410,11 +429,13 @@ class _SalesScreenState extends State<SalesScreen> {
           children: [
             Icon(
               sale.pendingApproval ? Icons.hourglass_top : Icons.check_circle,
-              color: sale.pendingApproval ? AppColors.warning : AppColors.success,
+              color:
+                  sale.pendingApproval ? AppColors.warning : AppColors.success,
               size: 32,
             ),
             const SizedBox(width: 12),
-            Text(sale.pendingApproval ? 'Sent for Approval' : 'Sale Completed!'),
+            Text(
+                sale.pendingApproval ? 'Sent for Approval' : 'Sale Completed!'),
           ],
         ),
         content: Column(
@@ -444,7 +465,8 @@ class _SalesScreenState extends State<SalesScreen> {
                 decoration: BoxDecoration(
                   color: Colors.orange.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+                  border:
+                      Border.all(color: Colors.orange.withValues(alpha: 0.3)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -541,7 +563,8 @@ class _SalesScreenState extends State<SalesScreen> {
                         SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         ),
                         SizedBox(width: 12),
                         Text('Preparing receipt...'),
@@ -588,7 +611,8 @@ class _SalesScreenState extends State<SalesScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('📊 Sale Debug Info', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('📊 Sale Debug Info',
+            style: TextStyle(fontWeight: FontWeight.bold)),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,21 +631,25 @@ class _SalesScreenState extends State<SalesScreen> {
                     const Icon(Icons.receipt_long, color: AppColors.success),
                     const SizedBox(width: 8),
                     Text('Sale ID: ${debug['sale_id']}',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
                   ],
                 ),
               ),
               const SizedBox(height: 16),
 
               // Tables Updated
-              const Text('✅ Tables Updated:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text('✅ Tables Updated:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
               if (debug['tables_updated'] != null) ...[
-                for (var entry in (debug['tables_updated'] as Map<String, dynamic>).entries)
+                for (var entry
+                    in (debug['tables_updated'] as Map<String, dynamic>)
+                        .entries)
                   Padding(
                     padding: const EdgeInsets.only(left: 8, bottom: 4),
                     child: Text('• ${entry.key}: ${entry.value} record(s)',
-                      style: const TextStyle(fontSize: 13)),
+                        style: const TextStyle(fontSize: 13)),
                   ),
               ],
 
@@ -642,18 +670,19 @@ class _SalesScreenState extends State<SalesScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text('Inventory Logs: ${debug['inventory_logs_created']}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: (debug['inventory_logs_created'] ?? 0) > 0
-                          ? AppColors.success
-                          : AppColors.error,
-                    )),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: (debug['inventory_logs_created'] ?? 0) > 0
+                            ? AppColors.success
+                            : AppColors.error,
+                      )),
                 ],
               ),
 
               const SizedBox(height: 16),
-              const Text('📦 Items with Stock Changes:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text('📦 Items with Stock Changes:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
 
               // Items with Before/After Quantities
@@ -665,45 +694,67 @@ class _SalesScreenState extends State<SalesScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.primary.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+                      border:
+                          Border.all(color: AppColors.primary.withOpacity(0.3)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('${item['item_name']} (ID: ${item['item_id']})',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14)),
                         const SizedBox(height: 12),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
                             Column(
                               children: [
-                                const Text('Before', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                const Text('Before',
+                                    style: TextStyle(
+                                        fontSize: 11, color: Colors.grey)),
                                 Text('${item['quantity_before']}',
-                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                                    style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.primary)),
                               ],
                             ),
-                            const Text('−', style: TextStyle(fontSize: 24, color: AppColors.warning)),
+                            const Text('−',
+                                style: TextStyle(
+                                    fontSize: 24, color: AppColors.warning)),
                             Column(
                               children: [
-                                const Text('Sold', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                const Text('Sold',
+                                    style: TextStyle(
+                                        fontSize: 11, color: Colors.grey)),
                                 Text('${item['quantity_sold']}',
-                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.error)),
+                                    style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.error)),
                               ],
                             ),
-                            const Text('=', style: TextStyle(fontSize: 24, color: AppColors.warning)),
+                            const Text('=',
+                                style: TextStyle(
+                                    fontSize: 24, color: AppColors.warning)),
                             Column(
                               children: [
-                                const Text('After', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                const Text('After',
+                                    style: TextStyle(
+                                        fontSize: 11, color: Colors.grey)),
                                 Text('${item['quantity_after']}',
-                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.success)),
+                                    style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.success)),
                               ],
                             ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         Text('📝 Log: ${item['inventory_log']}',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
                       ],
                     ),
                   ),
@@ -782,7 +833,8 @@ class _SalesScreenState extends State<SalesScreen> {
     if (payment.amount > amountDue) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Payment amount cannot exceed amount due (${amountDue.toStringAsFixed(0)} TSh)'),
+          content: Text(
+              'Payment amount cannot exceed amount due (${amountDue.toStringAsFixed(0)} TSh)'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -795,12 +847,37 @@ class _SalesScreenState extends State<SalesScreen> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Payment added: ${payment.paymentType} - ${payment.amount.toStringAsFixed(0)} TSh'),
+          content: Text(
+              'Payment added: ${payment.paymentType} - ${payment.amount.toStringAsFixed(0)} TSh'),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 2),
         ),
       );
     }
+  }
+
+  /// One-tap "Cash, full amount, complete" shortcut for the unpaid state --
+  /// records a Cash payment for the full amount due (skipping the Payment
+  /// dialog entirely, since cash is the common case here) and completes the
+  /// sale through the normal _completeSale() validation/offline-queue path.
+  Future<void> _quickCashComplete() async {
+    final saleProvider = context.read<SaleProvider>();
+
+    final validationError = saleProvider.validateCart();
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(validationError)),
+      );
+      return;
+    }
+
+    if (!saleProvider.isFullyPaid) {
+      saleProvider.addPayment(
+        SalePayment(paymentType: 'Cash', amount: saleProvider.amountDue),
+      );
+    }
+
+    await _completeSale();
   }
 
   Future<void> _completeSale() async {
@@ -861,7 +938,8 @@ class _SalesScreenState extends State<SalesScreen> {
     final isOffline = !context.read<ConnectivityProvider>().isOnline &&
         context.read<OfflineProvider>().canQueueOffline;
     final customerForOfflineCheck = saleProvider.selectedCustomer;
-    final hasNfcCardPaymentOffline = saleProvider.payments.any((p) => p.paymentType == 'NFC Card');
+    final hasNfcCardPaymentOffline =
+        saleProvider.payments.any((p) => p.paymentType == 'NFC Card');
     final needsNfcConfirmOffline = customerForOfflineCheck != null &&
         customerForOfflineCheck.nfcConfirmRequired &&
         hasCreditPayment &&
@@ -869,7 +947,8 @@ class _SalesScreenState extends State<SalesScreen> {
     if (isOffline && (hasNfcCardPaymentOffline || needsNfcConfirmOffline)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('This sale needs an internet connection (NFC confirmation/payment). Connect and try again.'),
+          content: Text(
+              'This sale needs an internet connection (NFC confirmation/payment). Connect and try again.'),
           backgroundColor: AppColors.warning,
         ),
       );
@@ -891,12 +970,16 @@ class _SalesScreenState extends State<SalesScreen> {
 
       if (hasCreditPayment && !hasNfcCardPayment) {
         // Get customer's NFC card
-        final cardsResponse = await _apiService.getCustomerCards(customer.personId);
-        if (!cardsResponse.isSuccess || cardsResponse.data == null || cardsResponse.data!.isEmpty) {
+        final cardsResponse =
+            await _apiService.getCustomerCards(customer.personId);
+        if (!cardsResponse.isSuccess ||
+            cardsResponse.data == null ||
+            cardsResponse.data!.isEmpty) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Customer has NFC confirmation required but no NFC card linked'),
+                content: Text(
+                    'Customer has NFC confirmation required but no NFC card linked'),
                 backgroundColor: AppColors.error,
               ),
             );
@@ -915,7 +998,8 @@ class _SalesScreenState extends State<SalesScreen> {
           barrierDismissible: false,
           builder: (context) => NfcScanDialog(
             title: 'Confirm Credit Sale',
-            subtitle: 'Customer must scan NFC card to confirm credit purchase of TZS ${_currencyFormat.format(creditAmount)}',
+            subtitle:
+                'Customer must scan NFC card to confirm credit purchase of TZS ${_currencyFormat.format(creditAmount)}',
             expectedCardUid: card.cardUid,
             lookupCustomer: false,
           ),
@@ -945,8 +1029,11 @@ class _SalesScreenState extends State<SalesScreen> {
           .fold<double>(0, (sum, p) => sum + p.amount);
 
       // Get customer's NFC card
-      final cardsResponse = await _apiService.getCustomerCards(customer.personId);
-      if (!cardsResponse.isSuccess || cardsResponse.data == null || cardsResponse.data!.isEmpty) {
+      final cardsResponse =
+          await _apiService.getCustomerCards(customer.personId);
+      if (!cardsResponse.isSuccess ||
+          cardsResponse.data == null ||
+          cardsResponse.data!.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -967,7 +1054,8 @@ class _SalesScreenState extends State<SalesScreen> {
         barrierDismissible: false,
         builder: (context) => NfcScanDialog(
           title: 'Confirm NFC Payment',
-          subtitle: 'Customer must scan NFC card to pay TZS ${_currencyFormat.format(nfcPaymentAmount)}',
+          subtitle:
+              'Customer must scan NFC card to pay TZS ${_currencyFormat.format(nfcPaymentAmount)}',
           expectedCardUid: card.cardUid,
           lookupCustomer: false,
         ),
@@ -995,7 +1083,9 @@ class _SalesScreenState extends State<SalesScreen> {
         // already blocked above; one-time discounts/offers simply remain
         // usable until this sale syncs, same as any other locally-cached
         // state lagging the server by one outage).
-        final localId = await context.read<OfflineProvider>().createOfflineSaleFromModel(sale);
+        final localId = await context
+            .read<OfflineProvider>()
+            .createOfflineSaleFromModel(sale);
         setState(() => _isProcessing = false);
         if (!mounted) return;
 
@@ -1003,7 +1093,8 @@ class _SalesScreenState extends State<SalesScreen> {
           saleProvider.clearCart();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Sale saved offline. It will be sent automatically once you\'re back online.'),
+              content: Text(
+                  'Sale saved offline. It will be sent automatically once you\'re back online.'),
               backgroundColor: AppColors.warning,
               duration: Duration(seconds: 5),
             ),
@@ -1022,10 +1113,12 @@ class _SalesScreenState extends State<SalesScreen> {
       print('DEBUG: Creating sale with data: ${sale.toCreateJson()}');
 
       final response = await _apiService.createSale(sale);
-      print('DEBUG: API Response - Success: ${response.isSuccess}, Message: ${response.message}');
+      print(
+          'DEBUG: API Response - Success: ${response.isSuccess}, Message: ${response.message}');
 
       // Print debug info
-      if (response.data != null && response.data!.toJson().containsKey('debug')) {
+      if (response.data != null &&
+          response.data!.toJson().containsKey('debug')) {
         print('DEBUG: Response contains debug info');
         print('DEBUG: Debug data: ${response.data!.toJson()['debug']}');
       }
@@ -1050,7 +1143,8 @@ class _SalesScreenState extends State<SalesScreen> {
           );
 
           if (!paymentResponse.isSuccess) {
-            debugPrint('⚠️ NFC wallet payment failed: ${paymentResponse.message}');
+            debugPrint(
+                '⚠️ NFC wallet payment failed: ${paymentResponse.message}');
             // Note: Sale is already created, so we just log the warning
             // The backend should handle this case
           } else {
@@ -1063,7 +1157,8 @@ class _SalesScreenState extends State<SalesScreen> {
         // Mark one-time discounts as used BEFORE clearing cart
         if (response.data?.saleId != null) {
           final saleId = response.data!.saleId!;
-          debugPrint('Sale completed: Marking discounts as used for sale_id=$saleId');
+          debugPrint(
+              'Sale completed: Marking discounts as used for sale_id=$saleId');
           await saleProvider.markDiscountsAsUsed(saleId);
           await saleProvider.markOffersAsRedeemed(saleId);
         }
@@ -1114,7 +1209,8 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   // Quick action button for app bar (compact, light colors on dark background)
-  Widget _buildAppBarButton(String label, IconData icon, Color color, VoidCallback onTap) {
+  Widget _buildAppBarButton(
+      String label, IconData icon, Color color, VoidCallback onTap) {
     return Material(
       color: Colors.white.withOpacity(0.15),
       borderRadius: BorderRadius.circular(4),
@@ -1207,7 +1303,8 @@ class _SalesScreenState extends State<SalesScreen> {
               children: [
                 // Toolbar row - Location and Sheet only
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.darkSurface : Colors.white,
                     boxShadow: [
@@ -1221,34 +1318,52 @@ class _SalesScreenState extends State<SalesScreen> {
                   child: Row(
                     children: [
                       // Location dropdown
-                      if (locationProvider.allowedLocations.isNotEmpty && locationProvider.selectedLocation != null)
+                      if (locationProvider.allowedLocations.isNotEmpty &&
+                          locationProvider.selectedLocation != null)
                         Expanded(
                           child: PopupMenuButton<StockLocation>(
                             offset: const Offset(0, 40),
                             color: isDark ? AppColors.darkCard : Colors.white,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
                               decoration: BoxDecoration(
-                                color: isDark ? AppColors.darkCard : Colors.grey.shade100,
+                                color: isDark
+                                    ? AppColors.darkCard
+                                    : Colors.grey.shade100,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: isDark ? Colors.grey.shade700 : Colors.grey.shade300),
+                                border: Border.all(
+                                    color: isDark
+                                        ? Colors.grey.shade700
+                                        : Colors.grey.shade300),
                               ),
                               child: Row(
                                 children: [
-                                  Icon(Icons.store, size: 18, color: isDark ? Colors.white70 : Colors.grey.shade600),
+                                  Icon(Icons.store,
+                                      size: 18,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.grey.shade600),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      locationProvider.selectedLocation!.locationName,
+                                      locationProvider
+                                          .selectedLocation!.locationName,
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w500,
-                                        color: isDark ? Colors.white : Colors.black87,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  Icon(Icons.keyboard_arrow_down, size: 20, color: isDark ? Colors.white70 : Colors.grey.shade600),
+                                  Icon(Icons.keyboard_arrow_down,
+                                      size: 20,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.grey.shade600),
                                 ],
                               ),
                             ),
@@ -1256,24 +1371,35 @@ class _SalesScreenState extends State<SalesScreen> {
                               await locationProvider.selectLocation(location);
                               _loadItems();
                             },
-                            itemBuilder: (context) => locationProvider.allowedLocations
+                            itemBuilder: (context) => locationProvider
+                                .allowedLocations
                                 .map((location) => PopupMenuItem<StockLocation>(
                                       value: location,
                                       child: Row(
                                         children: [
                                           Icon(
-                                            location.locationId == locationProvider.selectedLocation?.locationId
+                                            location.locationId ==
+                                                    locationProvider
+                                                        .selectedLocation
+                                                        ?.locationId
                                                 ? Icons.check_circle
                                                 : Icons.radio_button_unchecked,
                                             size: 18,
-                                            color: location.locationId == locationProvider.selectedLocation?.locationId
+                                            color: location.locationId ==
+                                                    locationProvider
+                                                        .selectedLocation
+                                                        ?.locationId
                                                 ? AppColors.primary
                                                 : Colors.grey,
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
                                             location.locationName,
-                                            style: TextStyle(fontSize: 14, color: isDark ? Colors.white : Colors.black87),
+                                            style: TextStyle(
+                                                fontSize: 14,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : Colors.black87),
                                           ),
                                         ],
                                       ),
@@ -1287,7 +1413,8 @@ class _SalesScreenState extends State<SalesScreen> {
                         GestureDetector(
                           onTap: () => _navigateToSheet(1),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 10),
                             decoration: BoxDecoration(
                               color: AppColors.primary,
                               borderRadius: BorderRadius.circular(8),
@@ -1295,17 +1422,49 @@ class _SalesScreenState extends State<SalesScreen> {
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.description, size: 18, color: Colors.white),
+                                Icon(Icons.description,
+                                    size: 18, color: Colors.white),
                                 SizedBox(width: 6),
                                 Text(
                                   'Sheet',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white),
                                 ),
                               ],
                             ),
                           ),
                         ),
                       ],
+                      const SizedBox(width: 8),
+                      Material(
+                        color:
+                            isDark ? AppColors.darkCard : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => const SalesHistoryScreen()),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: isDark
+                                      ? Colors.grey.shade700
+                                      : Colors.grey.shade300),
+                            ),
+                            child: Icon(Icons.history,
+                                size: 18,
+                                color: isDark
+                                    ? Colors.white70
+                                    : Colors.grey.shade600),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1316,7 +1475,8 @@ class _SalesScreenState extends State<SalesScreen> {
                     onTap: _selectCustomer,
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
                         color: saleProvider.selectedCustomer != null
                             ? (isDark ? AppColors.darkCard : Colors.white)
@@ -1324,9 +1484,12 @@ class _SalesScreenState extends State<SalesScreen> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: saleProvider.selectedCustomer != null
-                              ? (isDark ? Colors.grey.shade700 : Colors.grey.shade300)
+                              ? (isDark
+                                  ? Colors.grey.shade700
+                                  : Colors.grey.shade300)
                               : AppColors.warning,
-                          width: saleProvider.selectedCustomer != null ? 1 : 1.5,
+                          width:
+                              saleProvider.selectedCustomer != null ? 1 : 1.5,
                         ),
                       ),
                       child: Row(
@@ -1340,9 +1503,13 @@ class _SalesScreenState extends State<SalesScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Icon(
-                              saleProvider.selectedCustomer != null ? Icons.person : Icons.person_add,
+                              saleProvider.selectedCustomer != null
+                                  ? Icons.person
+                                  : Icons.person_add,
                               size: 20,
-                              color: saleProvider.selectedCustomer != null ? AppColors.primary : AppColors.warning,
+                              color: saleProvider.selectedCustomer != null
+                                  ? AppColors.primary
+                                  : AppColors.warning,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1351,10 +1518,14 @@ class _SalesScreenState extends State<SalesScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  saleProvider.selectedCustomer != null ? 'Customer' : 'No Customer Selected',
+                                  saleProvider.selectedCustomer != null
+                                      ? 'Customer'
+                                      : 'No Customer Selected',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                                    color: isDark
+                                        ? Colors.grey.shade400
+                                        : Colors.grey.shade600,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -1366,7 +1537,9 @@ class _SalesScreenState extends State<SalesScreen> {
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
                                     color: saleProvider.selectedCustomer != null
-                                        ? (isDark ? Colors.white : Colors.black87)
+                                        ? (isDark
+                                            ? Colors.white
+                                            : Colors.black87)
                                         : AppColors.warning,
                                   ),
                                 ),
@@ -1375,7 +1548,9 @@ class _SalesScreenState extends State<SalesScreen> {
                           ),
                           Icon(
                             Icons.chevron_right,
-                            color: isDark ? Colors.grey.shade500 : Colors.grey.shade400,
+                            color: isDark
+                                ? Colors.grey.shade500
+                                : Colors.grey.shade400,
                           ),
                         ],
                       ),
@@ -1395,7 +1570,8 @@ class _SalesScreenState extends State<SalesScreen> {
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                          border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.3)),
                         ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -1404,15 +1580,22 @@ class _SalesScreenState extends State<SalesScreen> {
                             Padding(
                               padding: const EdgeInsets.all(10),
                               child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Row(
                                     children: [
-                                      Icon(Icons.shopping_cart, size: 18, color: AppColors.primary),
+                                      Icon(Icons.shopping_cart,
+                                          size: 18, color: AppColors.primary),
                                       const SizedBox(width: 8),
                                       Text(
                                         'Cart (${saleProvider.itemCount})',
-                                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87),
+                                        style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black87),
                                       ),
                                     ],
                                   ),
@@ -1420,12 +1603,16 @@ class _SalesScreenState extends State<SalesScreen> {
                                     children: [
                                       Text(
                                         '${_currencyFormat.format(saleProvider.total)} TSh',
-                                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                        style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.primary),
                                       ),
                                       const SizedBox(width: 10),
                                       InkWell(
                                         onTap: () => saleProvider.clearCart(),
-                                        child: Icon(Icons.delete_outline, size: 20, color: AppColors.error),
+                                        child: Icon(Icons.delete_outline,
+                                            size: 20, color: AppColors.error),
                                       ),
                                     ],
                                   ),
@@ -1436,82 +1623,180 @@ class _SalesScreenState extends State<SalesScreen> {
                             Flexible(
                               child: ListView.builder(
                                 shrinkWrap: true,
-                                padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                                padding:
+                                    const EdgeInsets.fromLTRB(10, 0, 10, 10),
                                 itemCount: saleProvider.cartItems.length,
                                 itemBuilder: (context, idx) {
                                   final item = saleProvider.cartItems[idx];
                                   final discountLimit = item.discountLimit ?? 0;
-                                  final hasOffer = saleProvider.hasQuantityOffer(item.itemId);
-                                  final hasOneTimeDiscount = saleProvider.hasOneTimeDiscount(item.itemId);
-                                  final hasPendingOTC = saleProvider.hasPendingOneTimeDiscount(item.itemId);
-                                  final hasApprovedDiscount = saleProvider.hasApprovedDiscountRequest(item.itemId);
-                                  final hasPendingApproved = saleProvider.hasPendingApprovedDiscount(item.itemId);
+                                  final hasOffer = saleProvider
+                                      .hasQuantityOffer(item.itemId);
+                                  final hasOneTimeDiscount = saleProvider
+                                      .hasOneTimeDiscount(item.itemId);
+                                  final hasPendingOTC = saleProvider
+                                      .hasPendingOneTimeDiscount(item.itemId);
+                                  final hasApprovedDiscount = saleProvider
+                                      .hasApprovedDiscountRequest(item.itemId);
+                                  final hasPendingApproved = saleProvider
+                                      .hasPendingApprovedDiscount(item.itemId);
 
                                   return Container(
                                     margin: const EdgeInsets.only(bottom: 6),
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: isDark ? AppColors.darkCard : Colors.white,
+                                      color: isDark
+                                          ? AppColors.darkCard
+                                          : Colors.white,
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
-                                        color: hasOneTimeDiscount || hasApprovedDiscount || (hasOffer && saleProvider.getQuantityOffer(item.itemId)!.calculateReward(item.quantity) > 0)
-                                            ? AppColors.success.withValues(alpha: 0.5)
-                                            : (isDark ? Colors.grey.shade700 : Colors.grey.shade300),
+                                        color: hasOneTimeDiscount ||
+                                                hasApprovedDiscount ||
+                                                (hasOffer &&
+                                                    saleProvider
+                                                            .getQuantityOffer(
+                                                                item.itemId)!
+                                                            .calculateReward(
+                                                                item.quantity) >
+                                                        0)
+                                            ? AppColors.success
+                                                .withValues(alpha: 0.5)
+                                            : (isDark
+                                                ? Colors.grey.shade700
+                                                : Colors.grey.shade300),
                                       ),
                                     ),
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         // Row 1: Name, qty controls, total, delete
                                         Row(
                                           children: [
                                             Expanded(
                                               child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
                                                 children: [
-                                                  Text(item.itemName, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                                  Text(item.itemName,
+                                                      style: TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: isDark
+                                                              ? Colors.white
+                                                              : Colors.black87),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow
+                                                          .ellipsis),
                                                   // Tapping the price overrides it for THIS sale's line item only
                                                   // (SaleProvider.updatePrice -- a plain cart-state change, never a
                                                   // network call) -- it never touches the item's catalog price, so
                                                   // it works the same with or without a connection.
                                                   InkWell(
                                                     onTap: () {
-                                                      final controller = TextEditingController(text: item.unitPrice.toStringAsFixed(0));
+                                                      final controller =
+                                                          TextEditingController(
+                                                              text: item
+                                                                  .unitPrice
+                                                                  .toStringAsFixed(
+                                                                      0));
                                                       showDialog(
                                                         context: context,
-                                                        builder: (ctx) => AlertDialog(
-                                                          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-                                                          title: Text('Price (this sale only)', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
+                                                        builder: (ctx) =>
+                                                            AlertDialog(
+                                                          backgroundColor:
+                                                              isDark
+                                                                  ? AppColors
+                                                                      .darkCard
+                                                                  : Colors
+                                                                      .white,
+                                                          title: Text(
+                                                              'Price (this sale only)',
+                                                              style: TextStyle(
+                                                                  fontSize: 16,
+                                                                  color: isDark
+                                                                      ? Colors
+                                                                          .white
+                                                                      : Colors
+                                                                          .black87)),
                                                           content: TextField(
-                                                            controller: controller,
-                                                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                            controller:
+                                                                controller,
+                                                            keyboardType:
+                                                                const TextInputType
+                                                                    .numberWithOptions(
+                                                                    decimal:
+                                                                        true),
                                                             autofocus: true,
-                                                            style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                                                            decoration: InputDecoration(
-                                                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                                            style: TextStyle(
+                                                                color: isDark
+                                                                    ? Colors
+                                                                        .white
+                                                                    : Colors
+                                                                        .black87),
+                                                            decoration:
+                                                                InputDecoration(
+                                                              border: OutlineInputBorder(
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              8)),
                                                               suffixText: 'TSh',
                                                             ),
                                                           ),
                                                           actions: [
-                                                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                                                            TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator
+                                                                        .pop(
+                                                                            ctx),
+                                                                child: const Text(
+                                                                    'Cancel')),
                                                             ElevatedButton(
                                                               onPressed: () {
-                                                                final price = double.tryParse(controller.text) ?? item.unitPrice;
-                                                                if (price >= 0) saleProvider.updatePrice(idx, price);
-                                                                Navigator.pop(ctx);
+                                                                final price = double.tryParse(
+                                                                        controller
+                                                                            .text) ??
+                                                                    item.unitPrice;
+                                                                if (price >= 0)
+                                                                  saleProvider
+                                                                      .updatePrice(
+                                                                          idx,
+                                                                          price);
+                                                                Navigator.pop(
+                                                                    ctx);
                                                               },
-                                                              child: const Text('OK'),
+                                                              child: const Text(
+                                                                  'OK'),
                                                             ),
                                                           ],
                                                         ),
                                                       );
                                                     },
                                                     child: Row(
-                                                      mainAxisSize: MainAxisSize.min,
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
                                                       children: [
-                                                        Text('@ ${_currencyFormat.format(item.unitPrice)} TSh', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
-                                                        const SizedBox(width: 3),
-                                                        Icon(Icons.edit, size: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade500),
+                                                        Text(
+                                                            '@ ${_currencyFormat.format(item.unitPrice)} TSh',
+                                                            style: TextStyle(
+                                                                fontSize: 11,
+                                                                color: isDark
+                                                                    ? Colors
+                                                                        .grey
+                                                                        .shade400
+                                                                    : Colors
+                                                                        .grey
+                                                                        .shade600)),
+                                                        const SizedBox(
+                                                            width: 3),
+                                                        Icon(Icons.edit,
+                                                            size: 11,
+                                                            color: isDark
+                                                                ? Colors.grey
+                                                                    .shade500
+                                                                : Colors.grey
+                                                                    .shade500),
                                                       ],
                                                     ),
                                                   ),
@@ -1519,67 +1804,267 @@ class _SalesScreenState extends State<SalesScreen> {
                                               ),
                                             ),
                                             InkWell(
-                                              onTap: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                                  ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
-                                                  : () => saleProvider.decrementQuantity(idx),
+                                              onTap: saleProvider
+                                                      .isQuantityLockedByApprovedDiscount(
+                                                          item.itemId)
+                                                  ? () => ScaffoldMessenger.of(
+                                                          context)
+                                                      .showSnackBar(const SnackBar(
+                                                          content: Text(
+                                                              'Quantity is locked by approved discount request'),
+                                                          backgroundColor:
+                                                              AppColors
+                                                                  .warning))
+                                                  : () => saleProvider
+                                                      .decrementQuantity(idx),
                                               child: Container(
-                                                padding: const EdgeInsets.all(4),
-                                                decoration: BoxDecoration(color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey.withValues(alpha: 0.1) : AppColors.error.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)),
-                                                child: Icon(Icons.remove, size: 16, color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey : AppColors.error),
+                                                padding:
+                                                    const EdgeInsets.all(4),
+                                                decoration: BoxDecoration(
+                                                    color: saleProvider
+                                                            .isQuantityLockedByApprovedDiscount(
+                                                                item.itemId)
+                                                        ? Colors.grey
+                                                            .withValues(
+                                                                alpha: 0.1)
+                                                        : AppColors.error
+                                                            .withValues(
+                                                                alpha: 0.1),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            4)),
+                                                child: Icon(Icons.remove,
+                                                    size: 16,
+                                                    color: saleProvider
+                                                            .isQuantityLockedByApprovedDiscount(
+                                                                item.itemId)
+                                                        ? Colors.grey
+                                                        : AppColors.error),
                                               ),
                                             ),
                                             InkWell(
-                                              onTap: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                                  ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
+                                              onTap: saleProvider
+                                                      .isQuantityLockedByApprovedDiscount(
+                                                          item.itemId)
+                                                  ? () => ScaffoldMessenger.of(
+                                                          context)
+                                                      .showSnackBar(const SnackBar(
+                                                          content: Text(
+                                                              'Quantity is locked by approved discount request'),
+                                                          backgroundColor:
+                                                              AppColors
+                                                                  .warning))
                                                   : () {
-                                                final controller = TextEditingController(text: item.quantity.toStringAsFixed(0));
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (ctx) => AlertDialog(
-                                                    backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-                                                    title: Text('Quantity', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-                                                    content: TextField(controller: controller, keyboardType: TextInputType.number, autofocus: true, style: TextStyle(color: isDark ? Colors.white : Colors.black87), decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
-                                                    actions: [
-                                                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                                                      ElevatedButton(onPressed: () { final qty = double.tryParse(controller.text) ?? item.quantity; if (qty > 0) saleProvider.updateQuantity(idx, qty); Navigator.pop(ctx); }, child: const Text('OK')),
-                                                    ],
-                                                  ),
-                                                );
-                                              },
+                                                      final controller =
+                                                          TextEditingController(
+                                                              text: item
+                                                                  .quantity
+                                                                  .toStringAsFixed(
+                                                                      0));
+                                                      showDialog(
+                                                        context: context,
+                                                        builder: (ctx) =>
+                                                            AlertDialog(
+                                                          backgroundColor:
+                                                              isDark
+                                                                  ? AppColors
+                                                                      .darkCard
+                                                                  : Colors
+                                                                      .white,
+                                                          title: Text(
+                                                              'Quantity',
+                                                              style: TextStyle(
+                                                                  fontSize: 16,
+                                                                  color: isDark
+                                                                      ? Colors
+                                                                          .white
+                                                                      : Colors
+                                                                          .black87)),
+                                                          content: TextField(
+                                                              controller:
+                                                                  controller,
+                                                              keyboardType:
+                                                                  TextInputType
+                                                                      .number,
+                                                              autofocus: true,
+                                                              style: TextStyle(
+                                                                  color: isDark
+                                                                      ? Colors
+                                                                          .white
+                                                                      : Colors
+                                                                          .black87),
+                                                              decoration: InputDecoration(
+                                                                  border: OutlineInputBorder(
+                                                                      borderRadius:
+                                                                          BorderRadius.circular(
+                                                                              8)))),
+                                                          actions: [
+                                                            TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator
+                                                                        .pop(
+                                                                            ctx),
+                                                                child: const Text(
+                                                                    'Cancel')),
+                                                            ElevatedButton(
+                                                                onPressed: () {
+                                                                  final qty = double.tryParse(
+                                                                          controller
+                                                                              .text) ??
+                                                                      item.quantity;
+                                                                  if (qty > 0)
+                                                                    saleProvider
+                                                                        .updateQuantity(
+                                                                            idx,
+                                                                            qty);
+                                                                  Navigator.pop(
+                                                                      ctx);
+                                                                },
+                                                                child:
+                                                                    const Text(
+                                                                        'OK')),
+                                                          ],
+                                                        ),
+                                                      );
+                                                    },
                                               child: Container(
-                                                constraints: const BoxConstraints(minWidth: 40),
-                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                                margin: const EdgeInsets.symmetric(horizontal: 4),
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        minWidth: 40),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 4),
+                                                margin:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 4),
                                                 decoration: BoxDecoration(
-                                                  color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.blue.withValues(alpha: 0.08) : (isDark ? Colors.grey.shade800 : Colors.grey.shade100),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                  border: Border.all(color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.blue.shade300 : (isDark ? Colors.grey.shade600 : Colors.grey.shade300)),
+                                                  color: saleProvider
+                                                          .isQuantityLockedByApprovedDiscount(
+                                                              item.itemId)
+                                                      ? Colors.blue.withValues(
+                                                          alpha: 0.08)
+                                                      : (isDark
+                                                          ? Colors.grey.shade800
+                                                          : Colors
+                                                              .grey.shade100),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                  border: Border.all(
+                                                      color: saleProvider
+                                                              .isQuantityLockedByApprovedDiscount(
+                                                                  item.itemId)
+                                                          ? Colors.blue.shade300
+                                                          : (isDark
+                                                              ? Colors
+                                                                  .grey.shade600
+                                                              : Colors.grey
+                                                                  .shade300)),
                                                 ),
                                                 child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
                                                   children: [
-                                                    if (saleProvider.isQuantityLockedByApprovedDiscount(item.itemId))
-                                                      Padding(padding: const EdgeInsets.only(right: 3), child: Icon(Icons.lock, size: 10, color: Colors.blue.shade400)),
-                                                    Text(item.quantity.toStringAsFixed(0), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                                                    if (saleProvider
+                                                        .isQuantityLockedByApprovedDiscount(
+                                                            item.itemId))
+                                                      Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .only(
+                                                                  right: 3),
+                                                          child: Icon(
+                                                              Icons.lock,
+                                                              size: 10,
+                                                              color: Colors.blue
+                                                                  .shade400)),
+                                                    Text(
+                                                        item.quantity
+                                                            .toStringAsFixed(0),
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: TextStyle(
+                                                            fontSize: 14,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            color: isDark
+                                                                ? Colors.white
+                                                                : Colors
+                                                                    .black87)),
                                                   ],
                                                 ),
                                               ),
                                             ),
                                             InkWell(
-                                              onTap: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                                  ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
-                                                  : () => saleProvider.incrementQuantity(idx),
-                                              child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey.withValues(alpha: 0.1) : AppColors.success.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)), child: Icon(Icons.add, size: 16, color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey : AppColors.success)),
+                                              onTap: saleProvider
+                                                      .isQuantityLockedByApprovedDiscount(
+                                                          item.itemId)
+                                                  ? () => ScaffoldMessenger.of(
+                                                          context)
+                                                      .showSnackBar(const SnackBar(
+                                                          content: Text(
+                                                              'Quantity is locked by approved discount request'),
+                                                          backgroundColor:
+                                                              AppColors
+                                                                  .warning))
+                                                  : () => saleProvider
+                                                      .incrementQuantity(idx),
+                                              child: Container(
+                                                  padding:
+                                                      const EdgeInsets.all(4),
+                                                  decoration: BoxDecoration(
+                                                      color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
+                                                          ? Colors.grey
+                                                              .withValues(
+                                                                  alpha: 0.1)
+                                                          : AppColors.success
+                                                              .withValues(
+                                                                  alpha: 0.1),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4)),
+                                                  child: Icon(Icons.add,
+                                                      size: 16,
+                                                      color: saleProvider
+                                                              .isQuantityLockedByApprovedDiscount(item.itemId)
+                                                          ? Colors.grey
+                                                          : AppColors.success)),
                                             ),
                                             const SizedBox(width: 8),
-                                            SizedBox(width: 60, child: Text('${_currencyFormat.format(item.calculateTotal())}', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87))),
-                                            InkWell(onTap: () => saleProvider.removeItem(idx), child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.close, size: 16, color: AppColors.error))),
+                                            SizedBox(
+                                                width: 60,
+                                                child: Text(
+                                                    '${_currencyFormat.format(item.calculateTotal())}',
+                                                    textAlign: TextAlign.right,
+                                                    style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: isDark
+                                                            ? Colors.white
+                                                            : Colors.black87))),
+                                            InkWell(
+                                                onTap: () => saleProvider
+                                                    .removeItem(idx),
+                                                child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    child: Icon(Icons.close,
+                                                        size: 16,
+                                                        color:
+                                                            AppColors.error))),
                                           ],
                                         ),
                                         // Row 2: Discount + Offer badges
-                                        if (discountLimit > 0 || hasOffer || hasOneTimeDiscount || hasPendingOTC || hasApprovedDiscount || hasPendingApproved)
+                                        if (discountLimit > 0 ||
+                                            hasOffer ||
+                                            hasOneTimeDiscount ||
+                                            hasPendingOTC ||
+                                            hasApprovedDiscount ||
+                                            hasPendingApproved)
                                           Padding(
-                                            padding: const EdgeInsets.only(top: 6),
+                                            padding:
+                                                const EdgeInsets.only(top: 6),
                                             child: Wrap(
                                               spacing: 6,
                                               runSpacing: 4,
@@ -1587,41 +2072,387 @@ class _SalesScreenState extends State<SalesScreen> {
                                                 if (discountLimit > 0)
                                                   InkWell(
                                                     onTap: () {
-                                                      final discPerItem = item.discount > 0 ? (item.discount / item.quantity) : 0;
-                                                      final controller = TextEditingController(text: discPerItem > 0 ? discPerItem.toStringAsFixed(0) : '');
+                                                      final discPerItem =
+                                                          item.discount > 0
+                                                              ? (item.discount /
+                                                                  item.quantity)
+                                                              : 0;
+                                                      final controller =
+                                                          TextEditingController(
+                                                              text: discPerItem >
+                                                                      0
+                                                                  ? discPerItem
+                                                                      .toStringAsFixed(
+                                                                          0)
+                                                                  : '');
                                                       showDialog(
                                                         context: context,
-                                                        builder: (ctx) => AlertDialog(
-                                                          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-                                                          title: Text('Discount per item', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-                                                          content: Column(mainAxisSize: MainAxisSize.min, children: [Text('Max: ${_currencyFormat.format(discountLimit)} TSh', style: TextStyle(fontSize: 12, color: AppColors.warning)), const SizedBox(height: 8), TextField(controller: controller, keyboardType: TextInputType.number, autofocus: true, style: TextStyle(color: isDark ? Colors.white : Colors.black87), decoration: InputDecoration(labelText: 'Discount (TSh)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))]),
-                                                          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')), ElevatedButton(onPressed: () { var disc = double.tryParse(controller.text) ?? 0; if (disc > discountLimit) disc = discountLimit.toDouble(); saleProvider.updateDiscount(idx, disc * item.quantity, discountType: 1); Navigator.pop(ctx); }, child: const Text('Apply'))],
+                                                        builder: (ctx) =>
+                                                            AlertDialog(
+                                                          backgroundColor:
+                                                              isDark
+                                                                  ? AppColors
+                                                                      .darkCard
+                                                                  : Colors
+                                                                      .white,
+                                                          title: Text(
+                                                              'Discount per item',
+                                                              style: TextStyle(
+                                                                  fontSize: 16,
+                                                                  color: isDark
+                                                                      ? Colors
+                                                                          .white
+                                                                      : Colors
+                                                                          .black87)),
+                                                          content: Column(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              children: [
+                                                                Text(
+                                                                    'Max: ${_currencyFormat.format(discountLimit)} TSh',
+                                                                    style: TextStyle(
+                                                                        fontSize:
+                                                                            12,
+                                                                        color: AppColors
+                                                                            .warning)),
+                                                                const SizedBox(
+                                                                    height: 8),
+                                                                TextField(
+                                                                    controller:
+                                                                        controller,
+                                                                    keyboardType:
+                                                                        TextInputType
+                                                                            .number,
+                                                                    autofocus:
+                                                                        true,
+                                                                    style: TextStyle(
+                                                                        color: isDark
+                                                                            ? Colors
+                                                                                .white
+                                                                            : Colors
+                                                                                .black87),
+                                                                    decoration: InputDecoration(
+                                                                        labelText:
+                                                                            'Discount (TSh)',
+                                                                        border: OutlineInputBorder(
+                                                                            borderRadius:
+                                                                                BorderRadius.circular(8))))
+                                                              ]),
+                                                          actions: [
+                                                            TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator
+                                                                        .pop(
+                                                                            ctx),
+                                                                child: const Text(
+                                                                    'Cancel')),
+                                                            ElevatedButton(
+                                                                onPressed: () {
+                                                                  var disc =
+                                                                      double.tryParse(
+                                                                              controller.text) ??
+                                                                          0;
+                                                                  if (disc >
+                                                                      discountLimit)
+                                                                    disc = discountLimit
+                                                                        .toDouble();
+                                                                  saleProvider.updateDiscount(
+                                                                      idx,
+                                                                      disc *
+                                                                          item
+                                                                              .quantity,
+                                                                      discountType:
+                                                                          1);
+                                                                  Navigator.pop(
+                                                                      ctx);
+                                                                },
+                                                                child:
+                                                                    const Text(
+                                                                        'Apply'))
+                                                          ],
                                                         ),
                                                       );
                                                     },
                                                     child: Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                                      decoration: BoxDecoration(color: item.discount > 0 ? AppColors.warning.withValues(alpha: 0.15) : (isDark ? Colors.grey.shade800 : Colors.grey.shade200), borderRadius: BorderRadius.circular(4), border: Border.all(color: item.discount > 0 ? AppColors.warning : Colors.transparent)),
-                                                      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.discount, size: 12, color: item.discount > 0 ? AppColors.warning : Colors.grey), const SizedBox(width: 4), Text(item.discount > 0 ? '-${_currencyFormat.format(item.discount)}' : 'Disc', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: item.discount > 0 ? AppColors.warning : Colors.grey))]),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                          color: item.discount > 0
+                                                              ? AppColors.warning
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.15)
+                                                              : (isDark
+                                                                  ? Colors.grey
+                                                                      .shade800
+                                                                  : Colors.grey
+                                                                      .shade200),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(4),
+                                                          border: Border.all(
+                                                              color: item.discount > 0
+                                                                  ? AppColors
+                                                                      .warning
+                                                                  : Colors
+                                                                      .transparent)),
+                                                      child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(Icons.discount,
+                                                                size: 12,
+                                                                color: item.discount >
+                                                                        0
+                                                                    ? AppColors
+                                                                        .warning
+                                                                    : Colors
+                                                                        .grey),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text(
+                                                                item.discount > 0
+                                                                    ? '-${_currencyFormat.format(item.discount)}'
+                                                                    : 'Disc',
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        10,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: item.discount >
+                                                                            0
+                                                                        ? AppColors
+                                                                            .warning
+                                                                        : Colors
+                                                                            .grey))
+                                                          ]),
                                                     ),
                                                   ),
                                                 if (hasOneTimeDiscount)
-                                                  Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(4)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.local_offer, size: 12, color: AppColors.success), const SizedBox(width: 4), Text('OTC', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.success))])),
-                                                if (hasPendingOTC && !hasOneTimeDiscount)
-                                                  Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: AppColors.warning.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(4)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.local_offer_outlined, size: 12, color: AppColors.warning), const SizedBox(width: 4), Text('OTC: ${saleProvider.getOneTimeDiscountRequiredQty(item.itemId)?.toStringAsFixed(0) ?? "?"}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.warning))])),
+                                                  Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                          color: AppColors
+                                                              .success
+                                                              .withValues(
+                                                                  alpha: 0.15),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(4)),
+                                                      child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                                Icons
+                                                                    .local_offer,
+                                                                size: 12,
+                                                                color: AppColors
+                                                                    .success),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text('OTC',
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        10,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: AppColors
+                                                                        .success))
+                                                          ])),
+                                                if (hasPendingOTC &&
+                                                    !hasOneTimeDiscount)
+                                                  Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                          color: AppColors
+                                                              .warning
+                                                              .withValues(
+                                                                  alpha: 0.15),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(4)),
+                                                      child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                                Icons
+                                                                    .local_offer_outlined,
+                                                                size: 12,
+                                                                color: AppColors
+                                                                    .warning),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text(
+                                                                'OTC: ${saleProvider.getOneTimeDiscountRequiredQty(item.itemId)?.toStringAsFixed(0) ?? "?"}',
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        10,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: AppColors
+                                                                        .warning))
+                                                          ])),
                                                 if (hasApprovedDiscount)
-                                                  Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.blue.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(4)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.verified, size: 12, color: Colors.blue), const SizedBox(width: 4), Text('Approved', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.blue))])),
-                                                if (hasPendingApproved && !hasApprovedDiscount)
+                                                  Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                          color: Colors.blue
+                                                              .withValues(
+                                                                  alpha: 0.15),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(4)),
+                                                      child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(Icons.verified,
+                                                                size: 12,
+                                                                color: Colors
+                                                                    .blue),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text('Approved',
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        10,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: Colors
+                                                                        .blue))
+                                                          ])),
+                                                if (hasPendingApproved &&
+                                                    !hasApprovedDiscount)
                                                   Builder(builder: (context) {
-                                                    final req = saleProvider.getApprovedDiscountRequest(item.itemId);
-                                                    return Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.blue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.verified_outlined, size: 12, color: Colors.blue.shade300), const SizedBox(width: 4), Text('Approved: ${req?.quantity?.toStringAsFixed(0) ?? "?"}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.blue.shade300))]));
+                                                    final req = saleProvider
+                                                        .getApprovedDiscountRequest(
+                                                            item.itemId);
+                                                    return Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                            color: Colors.blue
+                                                                .withValues(
+                                                                    alpha: 0.1),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        4)),
+                                                        child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                  Icons
+                                                                      .verified_outlined,
+                                                                  size: 12,
+                                                                  color: Colors
+                                                                      .blue
+                                                                      .shade300),
+                                                              const SizedBox(
+                                                                  width: 4),
+                                                              Text(
+                                                                  'Approved: ${req?.quantity?.toStringAsFixed(0) ?? "?"}',
+                                                                  style: TextStyle(
+                                                                      fontSize:
+                                                                          10,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
+                                                                      color: Colors
+                                                                          .blue
+                                                                          .shade300))
+                                                            ]));
                                                   }),
                                                 if (hasOffer)
                                                   Builder(builder: (context) {
-                                                    final offer = saleProvider.getQuantityOffer(item.itemId)!;
-                                                    final freeQty = offer.calculateReward(item.quantity);
-                                                    final isEligible = freeQty > 0;
-                                                    return Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: isEligible ? AppColors.success.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(isEligible ? Icons.card_giftcard : Icons.card_giftcard_outlined, size: 12, color: isEligible ? AppColors.success : AppColors.primary), const SizedBox(width: 4), Text(isEligible ? '+${freeQty.toStringAsFixed(0)} FREE' : 'Buy ${offer.purchaseQuantity.toStringAsFixed(0)}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: isEligible ? AppColors.success : AppColors.primary))]));
+                                                    final offer = saleProvider
+                                                        .getQuantityOffer(
+                                                            item.itemId)!;
+                                                    final freeQty =
+                                                        offer.calculateReward(
+                                                            item.quantity);
+                                                    final isEligible =
+                                                        freeQty > 0;
+                                                    return Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                            color: isEligible
+                                                                ? AppColors
+                                                                    .success
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.15)
+                                                                : AppColors
+                                                                    .primary
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.1),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        4)),
+                                                        child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                  isEligible
+                                                                      ? Icons
+                                                                          .card_giftcard
+                                                                      : Icons
+                                                                          .card_giftcard_outlined,
+                                                                  size: 12,
+                                                                  color: isEligible
+                                                                      ? AppColors
+                                                                          .success
+                                                                      : AppColors
+                                                                          .primary),
+                                                              const SizedBox(
+                                                                  width: 4),
+                                                              Text(
+                                                                  isEligible
+                                                                      ? '+${freeQty.toStringAsFixed(0)} FREE'
+                                                                      : 'Buy ${offer.purchaseQuantity.toStringAsFixed(0)}',
+                                                                  style: TextStyle(
+                                                                      fontSize:
+                                                                          10,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
+                                                                      color: isEligible
+                                                                          ? AppColors
+                                                                              .success
+                                                                          : AppColors
+                                                                              .primary))
+                                                            ]));
                                                   }),
                                               ],
                                             ),
@@ -1665,7 +2496,9 @@ class _SalesScreenState extends State<SalesScreen> {
                         hintText: 'Search items by name or barcode...',
                         hintStyle: TextStyle(
                           fontSize: 15,
-                          color: isDark ? Colors.grey.shade400 : Colors.grey.shade500,
+                          color: isDark
+                              ? Colors.grey.shade400
+                              : Colors.grey.shade500,
                         ),
                         prefixIcon: Container(
                           padding: const EdgeInsets.all(12),
@@ -1677,7 +2510,10 @@ class _SalesScreenState extends State<SalesScreen> {
                         ),
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
-                                icon: Icon(Icons.clear_rounded, color: isDark ? Colors.grey.shade300 : Colors.grey.shade600),
+                                icon: Icon(Icons.clear_rounded,
+                                    color: isDark
+                                        ? Colors.grey.shade300
+                                        : Colors.grey.shade600),
                                 onPressed: () {
                                   _searchController.clear();
                                   _filterItems('');
@@ -1688,12 +2524,15 @@ class _SalesScreenState extends State<SalesScreen> {
                                 child: Icon(
                                   Icons.qr_code_scanner_rounded,
                                   size: 22,
-                                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade500,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade500,
                                 ),
                               ),
                         filled: true,
                         fillColor: Colors.transparent,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
@@ -1714,12 +2553,16 @@ class _SalesScreenState extends State<SalesScreen> {
                           final item = _filteredItems[index];
 
                           // Get stock quantity for selected location
-                          final selectedLocation = locationProvider.selectedLocation;
+                          final selectedLocation =
+                              locationProvider.selectedLocation;
                           double stockQty = 0;
                           String locationName = '';
 
-                          if (selectedLocation != null && item.quantityByLocation != null) {
-                            stockQty = item.quantityByLocation![selectedLocation.locationId] ?? 0;
+                          if (selectedLocation != null &&
+                              item.quantityByLocation != null) {
+                            stockQty = item.quantityByLocation![
+                                    selectedLocation.locationId] ??
+                                0;
                             locationName = selectedLocation.locationName;
                           } else {
                             stockQty = item.quantity ?? 0;
@@ -1736,37 +2579,46 @@ class _SalesScreenState extends State<SalesScreen> {
                               ? AppColors.error
                               : isLow
                                   ? AppColors.warning
-                                  : (isDark ? Colors.grey.shade500 : Colors.grey.shade600);
+                                  : (isDark
+                                      ? Colors.grey.shade500
+                                      : Colors.grey.shade600);
 
                           return Card(
-                            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            margin: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
                             color: isDark ? AppColors.darkCard : Colors.white,
                             elevation: isDark ? 2 : 1,
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
                               onTap: isOut ? null : () => _addItemToCart(item),
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                                padding:
+                                    const EdgeInsets.fromLTRB(14, 12, 10, 12),
                                 child: Row(
                                   children: [
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Row(
                                             children: [
                                               if (item.isVerified) ...[
                                                 const Icon(Icons.verified,
-                                                    size: 14, color: AppColors.success),
+                                                    size: 14,
+                                                    color: AppColors.success),
                                                 const SizedBox(width: 4),
                                               ],
                                               Flexible(
                                                 child: Text(
                                                   item.name,
-                                                  overflow: TextOverflow.ellipsis,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   maxLines: 2,
                                                   style: TextStyle(
-                                                    color: isDark ? Colors.white : Colors.black87,
+                                                    color: isDark
+                                                        ? Colors.white
+                                                        : Colors.black87,
                                                     fontWeight: FontWeight.w600,
                                                     fontSize: 15,
                                                   ),
@@ -1781,7 +2633,8 @@ class _SalesScreenState extends State<SalesScreen> {
                                                 width: 6,
                                                 height: 6,
                                                 decoration: BoxDecoration(
-                                                    color: stockColor, shape: BoxShape.circle),
+                                                    color: stockColor,
+                                                    shape: BoxShape.circle),
                                               ),
                                               const SizedBox(width: 5),
                                               Text(
@@ -1791,8 +2644,9 @@ class _SalesScreenState extends State<SalesScreen> {
                                                 style: TextStyle(
                                                   color: stockColor,
                                                   fontSize: 12,
-                                                  fontWeight:
-                                                      isOut || isLow ? FontWeight.w600 : FontWeight.normal,
+                                                  fontWeight: isOut || isLow
+                                                      ? FontWeight.w600
+                                                      : FontWeight.normal,
                                                 ),
                                               ),
                                             ],
@@ -1802,15 +2656,22 @@ class _SalesScreenState extends State<SalesScreen> {
                                     ),
                                     const SizedBox(width: 10),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       children: [
                                         Text(
-                                          _currencyFormat.format(item.unitPrice),
+                                          _currencyFormat
+                                              .format(item.unitPrice),
                                           style: TextStyle(
                                             fontSize: 17,
                                             fontWeight: FontWeight.bold,
-                                            fontFeatures: const [FontFeature.tabularFigures()],
-                                            color: isDark ? AppColors.primary.withValues(alpha: 0.9) : AppColors.primary,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                            color: isDark
+                                                ? AppColors.primary
+                                                    .withValues(alpha: 0.9)
+                                                : AppColors.primary,
                                           ),
                                         ),
                                         const SizedBox(height: 6),
@@ -1853,7 +2714,8 @@ class _SalesScreenState extends State<SalesScreen> {
                         color: isDark ? AppColors.darkCard : Colors.white,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.3 : 0.1),
                             blurRadius: 4,
                             offset: const Offset(0, -2),
                           ),
@@ -1874,7 +2736,8 @@ class _SalesScreenState extends State<SalesScreen> {
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w500,
-                                    color: isDark ? Colors.white : Colors.black87,
+                                    color:
+                                        isDark ? Colors.white : Colors.black87,
                                   ),
                                 ),
                                 Text(
@@ -1882,7 +2745,10 @@ class _SalesScreenState extends State<SalesScreen> {
                                   style: TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.bold,
-                                    color: isDark ? AppColors.primary.withValues(alpha: 0.9) : AppColors.primary,
+                                    color: isDark
+                                        ? AppColors.primary
+                                            .withValues(alpha: 0.9)
+                                        : AppColors.primary,
                                   ),
                                 ),
                               ],
@@ -1891,20 +2757,27 @@ class _SalesScreenState extends State<SalesScreen> {
                           // Payment list (if any)
                           if (saleProvider.hasPayments) ...[
                             if (!isLeruma) const SizedBox(height: 12),
-                            if (!isLeruma) Divider(color: isDark ? Colors.grey.shade700 : Colors.grey.shade300),
+                            if (!isLeruma)
+                              Divider(
+                                  color: isDark
+                                      ? Colors.grey.shade700
+                                      : Colors.grey.shade300),
                             const SizedBox(height: 8),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       'Payments',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
-                                        color: isDark ? Colors.white : Colors.black87,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
                                       ),
                                     ),
                                     Text(
@@ -1918,19 +2791,26 @@ class _SalesScreenState extends State<SalesScreen> {
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                ...saleProvider.payments.asMap().entries.map((entry) {
+                                ...saleProvider.payments
+                                    .asMap()
+                                    .entries
+                                    .map((entry) {
                                   final index = entry.key;
                                   final payment = entry.value;
                                   return Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 4),
                                     child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
                                       children: [
                                         Text(
                                           payment.paymentType,
                                           style: TextStyle(
                                             fontSize: 13,
-                                            color: isDark ? Colors.grey.shade300 : Colors.grey[700],
+                                            color: isDark
+                                                ? Colors.grey.shade300
+                                                : Colors.grey[700],
                                           ),
                                         ),
                                         Row(
@@ -1939,12 +2819,15 @@ class _SalesScreenState extends State<SalesScreen> {
                                               '${_currencyFormat.format(payment.amount)} TSh',
                                               style: TextStyle(
                                                 fontSize: 13,
-                                                color: isDark ? Colors.grey.shade300 : Colors.grey[700],
+                                                color: isDark
+                                                    ? Colors.grey.shade300
+                                                    : Colors.grey[700],
                                               ),
                                             ),
                                             const SizedBox(width: 8),
                                             InkWell(
-                                              onTap: () => saleProvider.removePayment(index),
+                                              onTap: () => saleProvider
+                                                  .removePayment(index),
                                               child: const Icon(
                                                 Icons.delete_outline,
                                                 size: 18,
@@ -1958,17 +2841,23 @@ class _SalesScreenState extends State<SalesScreen> {
                                   );
                                 }).toList(),
                                 const SizedBox(height: 8),
-                                Divider(color: isDark ? Colors.grey.shade700 : Colors.grey.shade300),
+                                Divider(
+                                    color: isDark
+                                        ? Colors.grey.shade700
+                                        : Colors.grey.shade300),
                                 const SizedBox(height: 8),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       'Amount Due',
                                       style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.white : Colors.black87,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
                                       ),
                                     ),
                                     Text(
@@ -1976,7 +2865,9 @@ class _SalesScreenState extends State<SalesScreen> {
                                       style: TextStyle(
                                         fontSize: 18,
                                         fontWeight: FontWeight.bold,
-                                        color: saleProvider.isFullyPaid ? AppColors.success : AppColors.error,
+                                        color: saleProvider.isFullyPaid
+                                            ? AppColors.success
+                                            : AppColors.error,
                                       ),
                                     ),
                                   ],
@@ -2002,17 +2893,23 @@ class _SalesScreenState extends State<SalesScreen> {
                                             Navigator.push(
                                               context,
                                               MaterialPageRoute(
-                                                builder: (_) => const CartScreen(),
+                                                builder: (_) =>
+                                                    const CartScreen(),
                                               ),
                                             );
                                           },
-                                          icon: const Icon(Icons.shopping_cart, size: 18),
+                                          icon: const Icon(Icons.shopping_cart,
+                                              size: 18),
                                           label: const Text(
                                             'View Cart',
-                                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                            style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600),
                                           ),
                                           style: OutlinedButton.styleFrom(
-                                            side: BorderSide(color: AppColors.primary, width: 1.5),
+                                            side: BorderSide(
+                                                color: AppColors.primary,
+                                                width: 1.5),
                                             foregroundColor: AppColors.primary,
                                           ),
                                         ),
@@ -2024,19 +2921,28 @@ class _SalesScreenState extends State<SalesScreen> {
                                   Expanded(
                                     flex: isLeruma ? 1 : 2,
                                     child: PermissionWrapper(
-                                      permissionId: PermissionIds.salesSuspended,
+                                      permissionId:
+                                          PermissionIds.salesSuspended,
                                       child: SizedBox(
                                         height: 44,
                                         child: OutlinedButton.icon(
-                                          onPressed: _isProcessing ? null : _suspendSale,
-                                          icon: const Icon(Icons.pause_circle_outline, size: 18),
+                                          onPressed: _isProcessing
+                                              ? null
+                                              : _suspendSale,
+                                          icon: const Icon(
+                                              Icons.pause_circle_outline,
+                                              size: 18),
                                           label: const Text(
                                             'Suspend',
-                                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600),
                                           ),
                                           style: OutlinedButton.styleFrom(
                                             foregroundColor: AppColors.warning,
-                                            side: BorderSide(color: AppColors.warning, width: 1.5),
+                                            side: BorderSide(
+                                                color: AppColors.warning,
+                                                width: 1.5),
                                           ),
                                         ),
                                       ),
@@ -2053,38 +2959,53 @@ class _SalesScreenState extends State<SalesScreen> {
                                     child: SizedBox(
                                       height: 48,
                                       child: ElevatedButton.icon(
-                                        onPressed: (_isProcessing || saleProvider.isFullyPaid)
+                                        onPressed: (_isProcessing ||
+                                                saleProvider.isFullyPaid)
                                             ? null
                                             : _addPayment,
-                                        icon: const Icon(Icons.add_card, size: 20),
+                                        icon: const Icon(Icons.add_card,
+                                            size: 20),
                                         label: const Text(
                                           'Add Payment',
-                                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                          style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold),
                                         ),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: saleProvider.isFullyPaid
-                                              ? Colors.grey
-                                              : AppColors.primary,
+                                          backgroundColor:
+                                              saleProvider.isFullyPaid
+                                                  ? Colors.grey
+                                                  : AppColors.primary,
                                           foregroundColor: Colors.white,
-                                          elevation: saleProvider.isFullyPaid ? 0 : 2,
+                                          elevation:
+                                              saleProvider.isFullyPaid ? 0 : 2,
                                         ),
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  // Complete Sale button
+                                  // Complete Sale button -- while unpaid,
+                                  // this slot is a one-tap "Cash, full
+                                  // amount, complete" shortcut instead of a
+                                  // greyed-out dead button, since most sales
+                                  // here are cash and Add Payment -> Add
+                                  // Payment -> Complete was one tap too many
+                                  // for the common case.
                                   Expanded(
                                     child: SizedBox(
                                       height: 48,
                                       child: ElevatedButton.icon(
-                                        onPressed: (_isProcessing || !saleProvider.isFullyPaid)
+                                        onPressed: _isProcessing
                                             ? null
-                                            : _completeSale,
+                                            : saleProvider.isFullyPaid
+                                                ? _completeSale
+                                                : _quickCashComplete,
                                         icon: _isProcessing
                                             ? const SizedBox(
                                                 width: 18,
                                                 height: 18,
-                                                child: CircularProgressIndicator(
+                                                child:
+                                                    CircularProgressIndicator(
                                                   strokeWidth: 2,
                                                   color: Colors.white,
                                                 ),
@@ -2092,21 +3013,21 @@ class _SalesScreenState extends State<SalesScreen> {
                                             : Icon(
                                                 saleProvider.isFullyPaid
                                                     ? Icons.check_circle
-                                                    : Icons.shopping_cart_checkout,
+                                                    : Icons.payments,
                                                 size: 20,
                                               ),
-                                        label: const Text(
-                                          'Complete',
-                                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                        label: Text(
+                                          saleProvider.isFullyPaid
+                                              ? 'Complete'
+                                              : 'Cash',
+                                          style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold),
                                         ),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: saleProvider.isFullyPaid
-                                              ? AppColors.success
-                                              : Colors.grey.shade400,
+                                          backgroundColor: AppColors.success,
                                           foregroundColor: Colors.white,
-                                          elevation: saleProvider.isFullyPaid ? 2 : 0,
-                                          disabledBackgroundColor: Colors.grey.shade300,
-                                          disabledForegroundColor: Colors.grey.shade600,
+                                          elevation: 2,
                                         ),
                                       ),
                                     ),
@@ -2165,7 +3086,8 @@ class _SalesScreenState extends State<SalesScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SkeletonLoader(width: 50, height: 50, borderRadius: 8, isDark: isDark),
+            SkeletonLoader(
+                width: 50, height: 50, borderRadius: 8, isDark: isDark),
             const SizedBox(height: 8),
             SkeletonLoader(width: 60, height: 12, isDark: isDark),
             const SizedBox(height: 4),
@@ -2208,7 +3130,8 @@ class _CartScreenState extends State<CartScreen> {
     final isDark = themeProvider.isDarkMode;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
+      backgroundColor:
+          isDark ? AppColors.darkBackground : AppColors.lightBackground,
       appBar: AppBar(
         title: const Text('Shopping Cart'),
         backgroundColor: isDark ? AppColors.darkCard : AppColors.primary,
@@ -2249,9 +3172,13 @@ class _CartScreenState extends State<CartScreen> {
                     // Initialize discount controller for this item
                     if (!_discountControllers.containsKey(index)) {
                       // Show discount per item, not total
-                      final discountPerItem = item.discount > 0 ? (item.discount / item.quantity) : 0;
+                      final discountPerItem = item.discount > 0
+                          ? (item.discount / item.quantity)
+                          : 0;
                       _discountControllers[index] = TextEditingController(
-                        text: discountPerItem > 0 ? discountPerItem.toStringAsFixed(0) : '',
+                        text: discountPerItem > 0
+                            ? discountPerItem.toStringAsFixed(0)
+                            : '',
                       );
                     }
 
@@ -2271,14 +3198,17 @@ class _CartScreenState extends State<CartScreen> {
                               children: [
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         item.itemName,
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 16,
-                                          color: isDark ? AppColors.darkText : AppColors.text,
+                                          color: isDark
+                                              ? AppColors.darkText
+                                              : AppColors.text,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -2286,7 +3216,9 @@ class _CartScreenState extends State<CartScreen> {
                                         '@ ${currencyFormat.format(item.unitPrice)} TSh',
                                         style: TextStyle(
                                           fontSize: 13,
-                                          color: isDark ? AppColors.darkTextLight : Colors.grey[600],
+                                          color: isDark
+                                              ? AppColors.darkTextLight
+                                              : Colors.grey[600],
                                         ),
                                       ),
                                       if (item.availableStock != null) ...[
@@ -2295,9 +3227,11 @@ class _CartScreenState extends State<CartScreen> {
                                           'Stock: ${item.availableStock!.toStringAsFixed(0)} available',
                                           style: TextStyle(
                                             fontSize: 12,
-                                            color: item.availableStock! < item.quantity
+                                            color: item.availableStock! <
+                                                    item.quantity
                                                 ? AppColors.error
-                                                : item.availableStock! < item.quantity * 2
+                                                : item.availableStock! <
+                                                        item.quantity * 2
                                                     ? AppColors.warning
                                                     : AppColors.success,
                                             fontWeight: FontWeight.w500,
@@ -2305,15 +3239,20 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                       ],
                                       // Show "Discount Applied" when quantity meets requirement
-                                      if (saleProvider.hasOneTimeDiscount(item.itemId)) ...[
+                                      if (saleProvider
+                                          .hasOneTimeDiscount(item.itemId)) ...[
                                         const SizedBox(height: 2),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: AppColors.success.withOpacity(0.1),
-                                            borderRadius: BorderRadius.circular(4),
+                                            color: AppColors.success
+                                                .withOpacity(0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                             border: Border.all(
-                                              color: AppColors.success.withOpacity(0.3),
+                                              color: AppColors.success
+                                                  .withOpacity(0.3),
                                               width: 1,
                                             ),
                                           ),
@@ -2339,15 +3278,21 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                       ],
                                       // Show "Discount Available" when quantity NOT yet sufficient
-                                      if (saleProvider.hasPendingOneTimeDiscount(item.itemId)) ...[
+                                      if (saleProvider
+                                          .hasPendingOneTimeDiscount(
+                                              item.itemId)) ...[
                                         const SizedBox(height: 2),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: AppColors.warning.withOpacity(0.1),
-                                            borderRadius: BorderRadius.circular(4),
+                                            color: AppColors.warning
+                                                .withOpacity(0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                             border: Border.all(
-                                              color: AppColors.warning.withOpacity(0.3),
+                                              color: AppColors.warning
+                                                  .withOpacity(0.3),
                                               width: 1,
                                             ),
                                           ),
@@ -2373,22 +3318,28 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                       ],
                                       // Show "Approved Discount Applied" badge
-                                      if (saleProvider.hasApprovedDiscountRequest(item.itemId)) ...[
+                                      if (saleProvider
+                                          .hasApprovedDiscountRequest(
+                                              item.itemId)) ...[
                                         const SizedBox(height: 2),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
                                             color: Colors.blue.withOpacity(0.1),
-                                            borderRadius: BorderRadius.circular(4),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                             border: Border.all(
-                                              color: Colors.blue.withOpacity(0.3),
+                                              color:
+                                                  Colors.blue.withOpacity(0.3),
                                               width: 1,
                                             ),
                                           ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(Icons.verified, size: 12, color: Colors.blue),
+                                              Icon(Icons.verified,
+                                                  size: 12, color: Colors.blue),
                                               const SizedBox(width: 4),
                                               Text(
                                                 'Approved Discount Applied',
@@ -2403,22 +3354,30 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                       ],
                                       // Show "Approved Discount Available" when quantity not met
-                                      if (saleProvider.hasPendingApprovedDiscount(item.itemId)) ...[
+                                      if (saleProvider
+                                          .hasPendingApprovedDiscount(
+                                              item.itemId)) ...[
                                         const SizedBox(height: 2),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: Colors.blue.withOpacity(0.05),
-                                            borderRadius: BorderRadius.circular(4),
+                                            color:
+                                                Colors.blue.withOpacity(0.05),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                             border: Border.all(
-                                              color: Colors.blue.withOpacity(0.2),
+                                              color:
+                                                  Colors.blue.withOpacity(0.2),
                                               width: 1,
                                             ),
                                           ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(Icons.verified_outlined, size: 12, color: Colors.blue.shade300),
+                                              Icon(Icons.verified_outlined,
+                                                  size: 12,
+                                                  color: Colors.blue.shade300),
                                               const SizedBox(width: 4),
                                               Text(
                                                 'Approved Discount (needs ${saleProvider.getApprovedDiscountRequest(item.itemId)?.quantity?.toStringAsFixed(0) ?? "?"} qty)',
@@ -2432,33 +3391,49 @@ class _CartScreenState extends State<CartScreen> {
                                           ),
                                         ),
                                       ],
-                                      if (saleProvider.hasQuantityOffer(item.itemId)) ...[
+                                      if (saleProvider
+                                          .hasQuantityOffer(item.itemId)) ...[
                                         const SizedBox(height: 4),
                                         Builder(
                                           builder: (context) {
-                                            final offer = saleProvider.getQuantityOffer(item.itemId)!;
-                                            final freeQty = offer.calculateReward(item.quantity);
+                                            final offer = saleProvider
+                                                .getQuantityOffer(item.itemId)!;
+                                            final freeQty = offer
+                                                .calculateReward(item.quantity);
                                             final isEligible = freeQty > 0;
-                                            final offerColor = isEligible ? AppColors.success : AppColors.primary;
+                                            final offerColor = isEligible
+                                                ? AppColors.success
+                                                : AppColors.primary;
 
                                             return Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
                                               decoration: BoxDecoration(
-                                                color: offerColor.withOpacity(0.1),
-                                                borderRadius: BorderRadius.circular(6),
+                                                color:
+                                                    offerColor.withOpacity(0.1),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
                                                 border: Border.all(
-                                                  color: offerColor.withOpacity(0.4),
+                                                  color: offerColor
+                                                      .withOpacity(0.4),
                                                   width: 1,
                                                 ),
                                               ),
                                               child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
                                                 children: [
                                                   Row(
-                                                    mainAxisSize: MainAxisSize.min,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
                                                     children: [
                                                       Icon(
-                                                        isEligible ? Icons.check_circle : Icons.card_giftcard,
+                                                        isEligible
+                                                            ? Icons.check_circle
+                                                            : Icons
+                                                                .card_giftcard,
                                                         size: 14,
                                                         color: offerColor,
                                                       ),
@@ -2468,7 +3443,8 @@ class _CartScreenState extends State<CartScreen> {
                                                         style: TextStyle(
                                                           fontSize: 11,
                                                           color: offerColor,
-                                                          fontWeight: FontWeight.w600,
+                                                          fontWeight:
+                                                              FontWeight.w600,
                                                         ),
                                                       ),
                                                     ],
@@ -2479,8 +3455,10 @@ class _CartScreenState extends State<CartScreen> {
                                                       'You get ${freeQty.toStringAsFixed(0)} FREE!',
                                                       style: TextStyle(
                                                         fontSize: 12,
-                                                        color: AppColors.success,
-                                                        fontWeight: FontWeight.bold,
+                                                        color:
+                                                            AppColors.success,
+                                                        fontWeight:
+                                                            FontWeight.bold,
                                                       ),
                                                     ),
                                                   ] else ...[
@@ -2489,7 +3467,8 @@ class _CartScreenState extends State<CartScreen> {
                                                       'Need ${(offer.purchaseQuantity - item.quantity).toStringAsFixed(0)} more to qualify',
                                                       style: TextStyle(
                                                         fontSize: 10,
-                                                        color: offerColor.withOpacity(0.8),
+                                                        color: offerColor
+                                                            .withOpacity(0.8),
                                                       ),
                                                     ),
                                                   ],
@@ -2503,8 +3482,10 @@ class _CartScreenState extends State<CartScreen> {
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.delete, color: AppColors.error),
-                                  onPressed: () => saleProvider.removeItem(index),
+                                  icon: const Icon(Icons.delete,
+                                      color: AppColors.error),
+                                  onPressed: () =>
+                                      saleProvider.removeItem(index),
                                 ),
                               ],
                             ),
@@ -2516,107 +3497,185 @@ class _CartScreenState extends State<CartScreen> {
                                 Row(
                                   children: [
                                     IconButton(
-                                      icon: Icon(Icons.remove_circle_outline,
-                                        color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey.shade400 : null,
+                                      icon: Icon(
+                                        Icons.remove_circle_outline,
+                                        color: saleProvider
+                                                .isQuantityLockedByApprovedDiscount(
+                                                    item.itemId)
+                                            ? Colors.grey.shade400
+                                            : null,
                                       ),
-                                      onPressed: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                          ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
-                                          : () => saleProvider.decrementQuantity(index),
+                                      onPressed: saleProvider
+                                              .isQuantityLockedByApprovedDiscount(
+                                                  item.itemId)
+                                          ? () => ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Quantity is locked by approved discount request'),
+                                                  backgroundColor:
+                                                      AppColors.warning))
+                                          : () => saleProvider
+                                              .decrementQuantity(index),
                                     ),
                                     InkWell(
-                                      onTap: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                          ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
+                                      onTap: saleProvider
+                                              .isQuantityLockedByApprovedDiscount(
+                                                  item.itemId)
+                                          ? () => ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Quantity is locked by approved discount request'),
+                                                  backgroundColor:
+                                                      AppColors.warning))
                                           : () {
-                                        // Show dialog to edit quantity
-                                        showDialog(
-                                          context: context,
-                                          builder: (context) {
-                                            final controller = TextEditingController(
-                                              text: item.quantity.toStringAsFixed(0),
-                                            );
-                                            return AlertDialog(
-                                              backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-                                              title: Text(
-                                                'Edit Quantity',
-                                                style: TextStyle(
-                                                  color: isDark ? AppColors.darkText : AppColors.text,
-                                                ),
-                                              ),
-                                              content: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  if (item.availableStock != null)
-                                                    Padding(
-                                                      padding: const EdgeInsets.only(bottom: 12),
-                                                      child: Text(
-                                                        'Available stock: ${item.availableStock!.toStringAsFixed(0)}',
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          color: isDark ? AppColors.darkTextLight : Colors.grey[700],
-                                                          fontWeight: FontWeight.w500,
-                                                        ),
+                                              // Show dialog to edit quantity
+                                              showDialog(
+                                                context: context,
+                                                builder: (context) {
+                                                  final controller =
+                                                      TextEditingController(
+                                                    text: item.quantity
+                                                        .toStringAsFixed(0),
+                                                  );
+                                                  return AlertDialog(
+                                                    backgroundColor: isDark
+                                                        ? AppColors.darkCard
+                                                        : Colors.white,
+                                                    title: Text(
+                                                      'Edit Quantity',
+                                                      style: TextStyle(
+                                                        color: isDark
+                                                            ? AppColors.darkText
+                                                            : AppColors.text,
                                                       ),
                                                     ),
-                                                  TextField(
-                                                    controller: controller,
-                                                    keyboardType: TextInputType.number,
-                                                    autofocus: true,
-                                                    decoration: const InputDecoration(
-                                                      labelText: 'Quantity',
-                                                      border: OutlineInputBorder(),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.pop(context),
-                                                  child: const Text('Cancel'),
-                                                ),
-                                                ElevatedButton(
-                                                  onPressed: () {
-                                                    final newQuantity = double.tryParse(controller.text) ?? 1;
-
-                                                    // Validate quantity > 0
-                                                    if (newQuantity <= 0) {
-                                                      ScaffoldMessenger.of(context).showSnackBar(
-                                                        const SnackBar(
-                                                          content: Text('Quantity must be greater than 0'),
-                                                          backgroundColor: AppColors.error,
-                                                        ),
-                                                      );
-                                                      return;
-                                                    }
-
-                                                    // Check if client is Leruma (allows exceeding stock)
-                                                    final isLerumaClient = ApiService.currentClient?.id == 'leruma';
-
-                                                    // Validate against available stock (only for non-Leruma clients)
-                                                    if (!isLerumaClient && item.availableStock != null && newQuantity > item.availableStock!) {
-                                                      ScaffoldMessenger.of(context).showSnackBar(
-                                                        SnackBar(
-                                                          content: Text(
-                                                            'Cannot exceed available stock of ${item.availableStock!.toStringAsFixed(0)}',
+                                                    content: Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        if (item.availableStock !=
+                                                            null)
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .only(
+                                                                    bottom: 12),
+                                                            child: Text(
+                                                              'Available stock: ${item.availableStock!.toStringAsFixed(0)}',
+                                                              style: TextStyle(
+                                                                fontSize: 13,
+                                                                color: isDark
+                                                                    ? AppColors
+                                                                        .darkTextLight
+                                                                    : Colors.grey[
+                                                                        700],
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                              ),
+                                                            ),
                                                           ),
-                                                          backgroundColor: AppColors.error,
-                                                          duration: const Duration(seconds: 3),
+                                                        TextField(
+                                                          controller:
+                                                              controller,
+                                                          keyboardType:
+                                                              TextInputType
+                                                                  .number,
+                                                          autofocus: true,
+                                                          decoration:
+                                                              const InputDecoration(
+                                                            labelText:
+                                                                'Quantity',
+                                                            border:
+                                                                OutlineInputBorder(),
+                                                          ),
                                                         ),
-                                                      );
-                                                      return;
-                                                    }
+                                                      ],
+                                                    ),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(
+                                                                context),
+                                                        child: const Text(
+                                                            'Cancel'),
+                                                      ),
+                                                      ElevatedButton(
+                                                        onPressed: () {
+                                                          final newQuantity =
+                                                              double.tryParse(
+                                                                      controller
+                                                                          .text) ??
+                                                                  1;
 
-                                                    // Update quantity
-                                                    saleProvider.updateQuantity(index, newQuantity);
-                                                    Navigator.pop(context);
-                                                  },
-                                                  child: const Text('Update'),
-                                                ),
-                                              ],
-                                            );
-                                          },
-                                        );
-                                      },
+                                                          // Validate quantity > 0
+                                                          if (newQuantity <=
+                                                              0) {
+                                                            ScaffoldMessenger
+                                                                    .of(context)
+                                                                .showSnackBar(
+                                                              const SnackBar(
+                                                                content: Text(
+                                                                    'Quantity must be greater than 0'),
+                                                                backgroundColor:
+                                                                    AppColors
+                                                                        .error,
+                                                              ),
+                                                            );
+                                                            return;
+                                                          }
+
+                                                          // Check if client is Leruma (allows exceeding stock)
+                                                          final isLerumaClient =
+                                                              ApiService
+                                                                      .currentClient
+                                                                      ?.id ==
+                                                                  'leruma';
+
+                                                          // Validate against available stock (only for non-Leruma clients)
+                                                          if (!isLerumaClient &&
+                                                              item.availableStock !=
+                                                                  null &&
+                                                              newQuantity >
+                                                                  item.availableStock!) {
+                                                            ScaffoldMessenger
+                                                                    .of(context)
+                                                                .showSnackBar(
+                                                              SnackBar(
+                                                                content: Text(
+                                                                  'Cannot exceed available stock of ${item.availableStock!.toStringAsFixed(0)}',
+                                                                ),
+                                                                backgroundColor:
+                                                                    AppColors
+                                                                        .error,
+                                                                duration:
+                                                                    const Duration(
+                                                                        seconds:
+                                                                            3),
+                                                              ),
+                                                            );
+                                                            return;
+                                                          }
+
+                                                          // Update quantity
+                                                          saleProvider
+                                                              .updateQuantity(
+                                                                  index,
+                                                                  newQuantity);
+                                                          Navigator.pop(
+                                                              context);
+                                                        },
+                                                        child: const Text(
+                                                            'Update'),
+                                                      ),
+                                                    ],
+                                                  );
+                                                },
+                                              );
+                                            },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 12,
@@ -2624,14 +3683,20 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                         decoration: BoxDecoration(
                                           border: Border.all(
-                                            color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
+                                            color: saleProvider
+                                                    .isQuantityLockedByApprovedDiscount(
+                                                        item.itemId)
                                                 ? Colors.blue.shade300
                                                 : (isDark
-                                                    ? AppColors.darkTextLight.withOpacity(0.3)
+                                                    ? AppColors.darkTextLight
+                                                        .withOpacity(0.3)
                                                     : Colors.grey.shade300),
                                           ),
-                                          borderRadius: BorderRadius.circular(4),
-                                          color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                          color: saleProvider
+                                                  .isQuantityLockedByApprovedDiscount(
+                                                      item.itemId)
                                               ? Colors.blue.withOpacity(0.08)
                                               : (isDark
                                                   ? AppColors.darkBackground
@@ -2640,17 +3705,25 @@ class _CartScreenState extends State<CartScreen> {
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            if (saleProvider.isQuantityLockedByApprovedDiscount(item.itemId))
+                                            if (saleProvider
+                                                .isQuantityLockedByApprovedDiscount(
+                                                    item.itemId))
                                               Padding(
-                                                padding: const EdgeInsets.only(right: 4),
-                                                child: Icon(Icons.lock, size: 14, color: Colors.blue.shade400),
+                                                padding: const EdgeInsets.only(
+                                                    right: 4),
+                                                child: Icon(Icons.lock,
+                                                    size: 14,
+                                                    color:
+                                                        Colors.blue.shade400),
                                               ),
                                             Text(
                                               '${item.quantity.toStringAsFixed(0)}',
                                               style: TextStyle(
                                                 fontSize: 18,
                                                 fontWeight: FontWeight.bold,
-                                                color: isDark ? AppColors.darkText : AppColors.text,
+                                                color: isDark
+                                                    ? AppColors.darkText
+                                                    : AppColors.text,
                                               ),
                                             ),
                                           ],
@@ -2658,32 +3731,51 @@ class _CartScreenState extends State<CartScreen> {
                                       ),
                                     ),
                                     IconButton(
-                                      icon: Icon(Icons.add_circle_outline,
-                                        color: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId) ? Colors.grey.shade400 : null,
+                                      icon: Icon(
+                                        Icons.add_circle_outline,
+                                        color: saleProvider
+                                                .isQuantityLockedByApprovedDiscount(
+                                                    item.itemId)
+                                            ? Colors.grey.shade400
+                                            : null,
                                       ),
-                                      onPressed: saleProvider.isQuantityLockedByApprovedDiscount(item.itemId)
-                                          ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Quantity is locked by approved discount request'), backgroundColor: AppColors.warning))
+                                      onPressed: saleProvider
+                                              .isQuantityLockedByApprovedDiscount(
+                                                  item.itemId)
+                                          ? () => ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Quantity is locked by approved discount request'),
+                                                  backgroundColor:
+                                                      AppColors.warning))
                                           : () {
-                                        // Check if client is Leruma (allows exceeding stock)
-                                        final isLerumaClient = ApiService.currentClient?.id == 'leruma';
+                                              // Check if client is Leruma (allows exceeding stock)
+                                              final isLerumaClient = ApiService
+                                                      .currentClient?.id ==
+                                                  'leruma';
 
-                                        // Check if incrementing would exceed available stock (only for non-Leruma clients)
-                                        if (!isLerumaClient &&
-                                            item.availableStock != null &&
-                                            item.quantity + 1 > item.availableStock!) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'Cannot exceed available stock of ${item.availableStock!.toStringAsFixed(0)}',
-                                              ),
-                                              backgroundColor: AppColors.error,
-                                              duration: const Duration(seconds: 2),
-                                            ),
-                                          );
-                                        } else {
-                                          saleProvider.incrementQuantity(index);
-                                        }
-                                      },
+                                              // Check if incrementing would exceed available stock (only for non-Leruma clients)
+                                              if (!isLerumaClient &&
+                                                  item.availableStock != null &&
+                                                  item.quantity + 1 >
+                                                      item.availableStock!) {
+                                                ScaffoldMessenger.of(context)
+                                                    .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'Cannot exceed available stock of ${item.availableStock!.toStringAsFixed(0)}',
+                                                    ),
+                                                    backgroundColor:
+                                                        AppColors.error,
+                                                    duration: const Duration(
+                                                        seconds: 2),
+                                                  ),
+                                                );
+                                              } else {
+                                                saleProvider
+                                                    .incrementQuantity(index);
+                                              }
+                                            },
                                     ),
                                   ],
                                 ),
@@ -2696,8 +3788,12 @@ class _CartScreenState extends State<CartScreen> {
                                         '${currencyFormat.format(item.unitPrice * item.quantity)} TSh',
                                         style: TextStyle(
                                           fontSize: 16,
-                                          color: isDark ? AppColors.darkTextLight : Colors.grey,
-                                          decoration: item.discount > 0 ? TextDecoration.lineThrough : null,
+                                          color: isDark
+                                              ? AppColors.darkTextLight
+                                              : Colors.grey,
+                                          decoration: item.discount > 0
+                                              ? TextDecoration.lineThrough
+                                              : null,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -2718,7 +3814,9 @@ class _CartScreenState extends State<CartScreen> {
                                           style: TextStyle(
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,
-                                            color: isDark ? AppColors.darkText : AppColors.primary,
+                                            color: isDark
+                                                ? AppColors.darkText
+                                                : AppColors.primary,
                                           ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -2739,38 +3837,50 @@ class _CartScreenState extends State<CartScreen> {
                                       controller: _discountControllers[index],
                                       decoration: InputDecoration(
                                         labelText: 'Discount per item (TSh)',
-                                        helperText: 'Limit: ${currencyFormat.format(discountLimit)} TSh',
+                                        helperText:
+                                            'Limit: ${currencyFormat.format(discountLimit)} TSh',
                                         helperStyle: const TextStyle(
                                           color: AppColors.warning,
                                           fontSize: 11,
                                         ),
                                         border: const OutlineInputBorder(),
-                                        contentPadding: const EdgeInsets.symmetric(
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
                                           horizontal: 12,
                                           vertical: 8,
                                         ),
                                       ),
                                       keyboardType: TextInputType.number,
                                       onChanged: (value) {
-                                        final discountPerItem = double.tryParse(value) ?? 0;
+                                        final discountPerItem =
+                                            double.tryParse(value) ?? 0;
 
                                         // Validate against discount limit per item
                                         if (discountPerItem > discountLimit) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
                                             SnackBar(
                                               content: Text(
                                                 'Discount cannot exceed ${currencyFormat.format(discountLimit)} TSh per item',
                                               ),
                                               backgroundColor: AppColors.error,
-                                              duration: const Duration(seconds: 2),
+                                              duration:
+                                                  const Duration(seconds: 2),
                                             ),
                                           );
-                                          _discountControllers[index]?.text = discountLimit.toString();
+                                          _discountControllers[index]?.text =
+                                              discountLimit.toString();
                                           // Total discount = discount per item × quantity
-                                          saleProvider.updateDiscount(index, discountLimit.toDouble() * item.quantity, discountType: 1);
+                                          saleProvider.updateDiscount(
+                                              index,
+                                              discountLimit.toDouble() *
+                                                  item.quantity,
+                                              discountType: 1);
                                         } else {
                                           // Total discount = discount per item × quantity
-                                          saleProvider.updateDiscount(index, discountPerItem * item.quantity, discountType: 1);
+                                          saleProvider.updateDiscount(index,
+                                              discountPerItem * item.quantity,
+                                              discountType: 1);
                                         }
                                       },
                                     ),
@@ -2835,7 +3945,9 @@ class _CartScreenState extends State<CartScreen> {
                     ],
                     Divider(
                       height: 16,
-                      color: isDark ? AppColors.darkTextLight.withOpacity(0.3) : null,
+                      color: isDark
+                          ? AppColors.darkTextLight.withOpacity(0.3)
+                          : null,
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2902,7 +4014,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
     super.initState();
     _amountController.text = widget.total.toStringAsFixed(0);
     debugPrint('💳 PaymentDialog opened');
-    debugPrint('💳 Customer: ${widget.customer?.displayName ?? "NULL"} (ID: ${widget.customer?.personId})');
+    debugPrint(
+        '💳 Customer: ${widget.customer?.displayName ?? "NULL"} (ID: ${widget.customer?.personId})');
     debugPrint('💳 Total: ${widget.total}');
     // Check if customer has NFC card and load balance
     _checkNfcCardBalance();
@@ -2916,7 +4029,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
 
   Future<void> _checkNfcCardBalance() async {
     debugPrint('🔍 _checkNfcCardBalance: Starting...');
-    debugPrint('🔍 Customer: ${widget.customer?.displayName ?? "NULL"} (ID: ${widget.customer?.personId})');
+    debugPrint(
+        '🔍 Customer: ${widget.customer?.displayName ?? "NULL"} (ID: ${widget.customer?.personId})');
 
     if (widget.customer == null) {
       debugPrint('🔍 _checkNfcCardBalance: No customer selected, returning');
@@ -2924,19 +4038,26 @@ class _PaymentDialogState extends State<PaymentDialog> {
     }
 
     // First get customer's cards to find linked NFC card
-    debugPrint('🔍 _checkNfcCardBalance: Fetching cards for customer ${widget.customer!.personId}');
-    final cardsResponse = await _apiService.getCustomerCards(widget.customer!.personId);
+    debugPrint(
+        '🔍 _checkNfcCardBalance: Fetching cards for customer ${widget.customer!.personId}');
+    final cardsResponse =
+        await _apiService.getCustomerCards(widget.customer!.personId);
 
-    debugPrint('🔍 _checkNfcCardBalance: Response success=${cardsResponse.isSuccess}, data=${cardsResponse.data?.length ?? 0} cards');
+    debugPrint(
+        '🔍 _checkNfcCardBalance: Response success=${cardsResponse.isSuccess}, data=${cardsResponse.data?.length ?? 0} cards');
 
-    if (!cardsResponse.isSuccess || cardsResponse.data == null || cardsResponse.data!.isEmpty) {
-      debugPrint('🔍 _checkNfcCardBalance: No cards found or error: ${cardsResponse.message}');
+    if (!cardsResponse.isSuccess ||
+        cardsResponse.data == null ||
+        cardsResponse.data!.isEmpty) {
+      debugPrint(
+          '🔍 _checkNfcCardBalance: No cards found or error: ${cardsResponse.message}');
       return;
     }
 
     // Get the first active card
     final card = cardsResponse.data!.first;
-    debugPrint('🔍 _checkNfcCardBalance: Found card UID=${card.cardUid}, isActive=${card.isActive}');
+    debugPrint(
+        '🔍 _checkNfcCardBalance: Found card UID=${card.cardUid}, isActive=${card.isActive}');
 
     if (!card.isActive) {
       debugPrint('🔍 _checkNfcCardBalance: Card is not active, returning');
@@ -2948,20 +4069,24 @@ class _PaymentDialogState extends State<PaymentDialog> {
       _nfcError = null;
     });
 
-    debugPrint('🔍 _checkNfcCardBalance: Fetching balance for card ${card.cardUid}');
+    debugPrint(
+        '🔍 _checkNfcCardBalance: Fetching balance for card ${card.cardUid}');
     final balanceResponse = await _apiService.getNfcCardBalance(card.cardUid);
 
-    debugPrint('🔍 _checkNfcCardBalance: Balance response success=${balanceResponse.isSuccess}');
+    debugPrint(
+        '🔍 _checkNfcCardBalance: Balance response success=${balanceResponse.isSuccess}');
 
     if (mounted) {
       setState(() {
         _isLoadingNfcBalance = false;
         if (balanceResponse.isSuccess && balanceResponse.data != null) {
           _nfcCardBalance = balanceResponse.data;
-          debugPrint('🔍 _checkNfcCardBalance: Balance loaded = ${_nfcCardBalance?.balance}, paymentEnabled=${_nfcCardBalance?.nfcPaymentEnabled}');
+          debugPrint(
+              '🔍 _checkNfcCardBalance: Balance loaded = ${_nfcCardBalance?.balance}, paymentEnabled=${_nfcCardBalance?.nfcPaymentEnabled}');
         } else {
           _nfcError = balanceResponse.message;
-          debugPrint('🔍 _checkNfcCardBalance: Error loading balance: $_nfcError');
+          debugPrint(
+              '🔍 _checkNfcCardBalance: Error loading balance: $_nfcError');
         }
       });
     }
@@ -3047,7 +4172,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
           _buildCreditInfoRow(
             'Current Balance',
             '${_currencyFormat.format(currentBalance)} TSh',
-            currentBalance > 0 ? Colors.orange : (isDark ? Colors.white70 : Colors.grey.shade700),
+            currentBalance > 0
+                ? Colors.orange
+                : (isDark ? Colors.white70 : Colors.grey.shade700),
             isDark,
           ),
           const SizedBox(height: 10),
@@ -3070,7 +4197,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
     );
   }
 
-  Widget _buildCreditInfoRow(String label, String value, Color valueColor, bool isDark, {bool isHighlight = false}) {
+  Widget _buildCreditInfoRow(
+      String label, String value, Color valueColor, bool isDark,
+      {bool isHighlight = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -3116,7 +4245,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
             Expanded(
               child: Text(
                 'Please select a customer to use NFC Card payment',
-                style: TextStyle(color: isDark ? Colors.orange[300] : AppColors.warning, fontSize: 13),
+                style: TextStyle(
+                    color: isDark ? Colors.orange[300] : AppColors.warning,
+                    fontSize: 13),
               ),
             ),
           ],
@@ -3147,7 +4278,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
             Expanded(
               child: Text(
                 _nfcError ?? 'Customer has no NFC card linked',
-                style: TextStyle(color: isDark ? Colors.red[300] : AppColors.error, fontSize: 13),
+                style: TextStyle(
+                    color: isDark ? Colors.red[300] : AppColors.error,
+                    fontSize: 13),
               ),
             ),
           ],
@@ -3158,7 +4291,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
     final balance = _nfcCardBalance!;
     final amount = double.tryParse(_amountController.text) ?? 0;
     final hasSufficientBalance = balance.balance >= amount;
-    final statusColor = hasSufficientBalance ? AppColors.success : AppColors.error;
+    final statusColor =
+        hasSufficientBalance ? AppColors.success : AppColors.error;
 
     return Container(
       margin: const EdgeInsets.only(top: 16),
@@ -3238,7 +4372,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 18),
+                  const Icon(Icons.warning_amber_rounded,
+                      color: AppColors.error, size: 18),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -3306,12 +4441,14 @@ class _PaymentDialogState extends State<PaymentDialog> {
 
       if (_nfcCardBalance == null) {
         debugPrint('❌ Validation failed: _nfcCardBalance is null');
-        debugPrint('❌ This means: No cards found OR card not active OR balance fetch failed');
+        debugPrint(
+            '❌ This means: No cards found OR card not active OR balance fetch failed');
         return 'Customer has no NFC card linked or wallet not enabled';
       }
 
       debugPrint('🔍 NFC Balance: ${_nfcCardBalance!.balance}');
-      debugPrint('🔍 NFC Payment Enabled: ${_nfcCardBalance!.nfcPaymentEnabled}');
+      debugPrint(
+          '🔍 NFC Payment Enabled: ${_nfcCardBalance!.nfcPaymentEnabled}');
 
       if (!_nfcCardBalance!.nfcPaymentEnabled) {
         debugPrint('❌ Validation failed: NFC payment not enabled for customer');
@@ -3319,7 +4456,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
       }
 
       if (_nfcCardBalance!.balance < amount) {
-        debugPrint('❌ Validation failed: Insufficient balance (${_nfcCardBalance!.balance} < $amount)');
+        debugPrint(
+            '❌ Validation failed: Insufficient balance (${_nfcCardBalance!.balance} < $amount)');
         return 'Insufficient NFC wallet balance!\n'
             'Available: ${_currencyFormat.format(_nfcCardBalance!.balance)} TSh\n'
             'Requested: ${_currencyFormat.format(amount)} TSh';
@@ -3356,7 +4494,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final permissionProvider = context.watch<PermissionProvider>();
-    final hasNfcPaymentPermission = permissionProvider.hasPermission(PermissionIds.nfcPayment);
+    final hasNfcPaymentPermission =
+        permissionProvider.hasPermission(PermissionIds.nfcPayment);
     final hasNfcCard = ApiService.currentClient?.features.hasNfcCard ?? false;
     final due = widget.maxAmount ?? widget.total;
 
@@ -3374,7 +4513,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.08),
+                color:
+                    AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.08),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
@@ -3382,7 +4522,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
                   Text('Amount due',
                       style: TextStyle(
                           fontSize: 12,
-                          color: isDark ? Colors.grey.shade400 : Colors.grey.shade700)),
+                          color: isDark
+                              ? Colors.grey.shade400
+                              : Colors.grey.shade700)),
                   const SizedBox(height: 2),
                   Text(
                     '${_currencyFormat.format(due)} TSh',
@@ -3413,19 +4555,25 @@ class _PaymentDialogState extends State<PaymentDialog> {
                     setState(() => _paymentMethod = value);
                   },
                   avatar: Icon(icon,
-                      size: 18, color: selected ? Colors.white : AppColors.primary),
+                      size: 18,
+                      color: selected ? Colors.white : AppColors.primary),
                   label: Text(label),
                   labelStyle: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                    color: selected
+                        ? Colors.white
+                        : (isDark ? Colors.white : Colors.black87),
                   ),
                   selectedColor: AppColors.primary,
-                  backgroundColor: isDark ? AppColors.darkCard : Colors.grey.shade100,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  backgroundColor:
+                      isDark ? AppColors.darkCard : Colors.grey.shade100,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                     side: BorderSide(
-                        color: selected ? AppColors.primary : Colors.transparent),
+                        color:
+                            selected ? AppColors.primary : Colors.transparent),
                   ),
                 );
               }).toList(),
@@ -3433,7 +4581,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
             const SizedBox(height: 16),
             TextField(
               controller: _amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: false),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: false),
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
@@ -3513,7 +4662,8 @@ class CustomerSelectionDialog extends StatefulWidget {
   const CustomerSelectionDialog({super.key});
 
   @override
-  State<CustomerSelectionDialog> createState() => _CustomerSelectionDialogState();
+  State<CustomerSelectionDialog> createState() =>
+      _CustomerSelectionDialogState();
 }
 
 class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
@@ -3558,7 +4708,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
               children: [
                 const Icon(Icons.nfc, color: Colors.white),
                 const SizedBox(width: 8),
-                Text('Customer: ${result.customer!.firstName} ${result.customer!.lastName}'),
+                Text(
+                    'Customer: ${result.customer!.firstName} ${result.customer!.lastName}'),
               ],
             ),
             backgroundColor: AppColors.success,
@@ -3574,7 +4725,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
                 const Icon(Icons.warning, color: Colors.white),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Card ${result.cardUid} is not linked to any customer'),
+                  child: Text(
+                      'Card ${result.cardUid} is not linked to any customer'),
                 ),
               ],
             ),
@@ -3596,7 +4748,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Register Card'),
-        content: const Text('Select a customer from the list to register this card.'),
+        content: const Text(
+            'Select a customer from the list to register this card.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -3619,7 +4772,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Card Registered'),
-          content: Text('Select ${customer.firstName} ${customer.lastName} for this sale?'),
+          content: Text(
+              'Select ${customer.firstName} ${customer.lastName} for this sale?'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -3673,11 +4827,13 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
     // Check if offline AND offline mode is initialized (enabled for this client)
     if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
       debugPrint('📴 Loading customers from offline database');
-      final offlineCustomers = await offlineProvider.getOfflineCustomers(limit: 100);
+      final offlineCustomers =
+          await offlineProvider.getOfflineCustomers(limit: 100);
 
       if (offlineCustomers.isNotEmpty) {
         setState(() {
-          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
+          _customers =
+              offlineCustomers.map((data) => Customer.fromJson(data)).toList();
           _filteredCustomers = _customers;
           _isLoading = false;
         });
@@ -3699,15 +4855,18 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
       });
     } else {
       // Fallback to offline
-      final offlineCustomers = await offlineProvider.getOfflineCustomers(limit: 100);
+      final offlineCustomers =
+          await offlineProvider.getOfflineCustomers(limit: 100);
 
       if (offlineCustomers.isNotEmpty) {
         setState(() {
-          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
+          _customers =
+              offlineCustomers.map((data) => Customer.fromJson(data)).toList();
           _filteredCustomers = _customers;
           _isLoading = false;
         });
-        debugPrint('📴 Loaded ${_customers.length} customers from offline (API fallback)');
+        debugPrint(
+            '📴 Loaded ${_customers.length} customers from offline (API fallback)');
       } else {
         setState(() => _isLoading = false);
         if (mounted) {
@@ -3727,9 +4886,14 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
       } else {
         _filteredCustomers = _customers
             .where((customer) =>
-                customer.firstName.toLowerCase().contains(query.toLowerCase()) ||
+                customer.firstName
+                    .toLowerCase()
+                    .contains(query.toLowerCase()) ||
                 customer.lastName.toLowerCase().contains(query.toLowerCase()) ||
-                (customer.phoneNumber?.toLowerCase().contains(query.toLowerCase()) ?? false))
+                (customer.phoneNumber
+                        ?.toLowerCase()
+                        .contains(query.toLowerCase()) ??
+                    false))
             .toList();
       }
     });
@@ -3756,7 +4920,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
       final apiResults = response.data!;
       // Merge with local results, avoiding duplicates
       final existingIds = _filteredCustomers.map((c) => c.personId).toSet();
-      final newCustomers = apiResults.where((c) => !existingIds.contains(c.personId)).toList();
+      final newCustomers =
+          apiResults.where((c) => !existingIds.contains(c.personId)).toList();
 
       if (newCustomers.isNotEmpty) {
         setState(() {
@@ -3809,7 +4974,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
             if (_nfcAvailable)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
@@ -3817,7 +4983,8 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.nfc, size: 18, color: AppColors.primary.withOpacity(0.8)),
+                    Icon(Icons.nfc,
+                        size: 18, color: AppColors.primary.withOpacity(0.8)),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -3883,14 +5050,16 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
                                 ),
                                 title: Text(
                                   '${customer.firstName} ${customer.lastName}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
                                 ),
                                 subtitle: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     if (customer.phoneNumber != null)
                                       Text(customer.phoneNumber!),
-                                    if (customer.balance != null && customer.balance != 0)
+                                    if (customer.balance != null &&
+                                        customer.balance != 0)
                                       Text(
                                         'Balance: ${NumberFormat('#,###').format(customer.balance)} TSh',
                                         style: TextStyle(
@@ -3908,16 +5077,20 @@ class _CustomerSelectionDialogState extends State<CustomerSelectionDialog> {
                                           Icons.nfc,
                                           color: Colors.grey[400],
                                         ),
-                                        onPressed: () => _registerCardToCustomer(customer),
+                                        onPressed: () =>
+                                            _registerCardToCustomer(customer),
                                         tooltip: 'Register NFC card',
                                       )
                                     : null,
                                 onTap: () {
-                                  context.read<SaleProvider>().setCustomer(customer);
+                                  context
+                                      .read<SaleProvider>()
+                                      .setCustomer(customer);
                                   Navigator.pop(context);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Customer: ${customer.firstName} ${customer.lastName}'),
+                                      content: Text(
+                                          'Customer: ${customer.firstName} ${customer.lastName}'),
                                       duration: const Duration(seconds: 2),
                                     ),
                                   );

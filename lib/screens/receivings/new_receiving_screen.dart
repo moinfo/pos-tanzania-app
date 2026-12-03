@@ -39,11 +39,17 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
   void initState() {
     super.initState();
     // Set stock location from LocationProvider after build
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final locationProvider = context.read<LocationProvider>();
+      // Refresh allowedLocations for 'receivings' -- this screen can be
+      // reached without passing through the list screen first, which is
+      // the only other place that initializes this module's locations.
+      await locationProvider.initialize(moduleId: 'receivings');
+      if (!mounted) return;
       final receivingProvider = context.read<ReceivingProvider>();
       if (locationProvider.selectedLocation != null) {
-        receivingProvider.setStockLocation(locationProvider.selectedLocation!.locationId);
+        receivingProvider
+            .setStockLocation(locationProvider.selectedLocation!.locationId);
       }
       // For Leruma: Set Credit Card as default payment type
       if (_hasCreditCardOnlyFeature()) {
@@ -80,7 +86,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
   /// Helper method to check if only Credit Card payment is allowed (Leruma-specific)
   bool _hasCreditCardOnlyFeature() {
     try {
-      return ApiService.currentClient?.features.hasReceivingCreditCardOnly ?? false;
+      return ApiService.currentClient?.features.hasReceivingCreditCardOnly ??
+          false;
     } catch (e) {
       return false;
     }
@@ -115,9 +122,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       if (response.isSuccess && response.data != null) {
         setState(() {
           // Filter to show only active (non-dormant) items
-          _searchResults = response.data!
-              .where((item) => item.dormant == 'ACTIVE')
-              .toList();
+          _searchResults =
+              response.data!.where((item) => item.dormant == 'ACTIVE').toList();
           _isSearching = false;
         });
       } else {
@@ -143,7 +149,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       builder: (context) => _AddItemDialog(
         item: item,
         onAdd: (quantity, costPrice) {
-          receivingProvider.addItem(item, quantity: quantity, costPrice: costPrice);
+          receivingProvider.addItem(item,
+              quantity: quantity, costPrice: costPrice);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('${item.name} added to cart'),
@@ -216,7 +223,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                   child: Text(supplier.companyName[0].toUpperCase()),
                 ),
                 title: Text(supplier.companyName),
-                subtitle: Text('Balance: ${supplier.balance.toStringAsFixed(0)} TSh'),
+                subtitle:
+                    Text('Balance: ${supplier.balance.toStringAsFixed(0)} TSh'),
                 onTap: () => Navigator.pop(context, supplier),
               );
             },
@@ -236,6 +244,45 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
     }
   }
 
+  Future<void> _selectDestination(ReceivingProvider receivingProvider) async {
+    final locationProvider = context.read<LocationProvider>();
+    final otherLocations = locationProvider.allowedLocations
+        .where((l) => l.locationId != receivingProvider.stockLocation)
+        .toList();
+
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Select Destination Location'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: otherLocations.length,
+            itemBuilder: (context, index) {
+              final location = otherLocations[index];
+              return ListTile(
+                leading: const Icon(Icons.store, color: AppColors.primary),
+                title: Text(location.locationName),
+                onTap: () => Navigator.pop(context, location.locationId),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    if (selected != null) {
+      receivingProvider.setStockDestination(selected);
+    }
+  }
+
   Future<void> _completeReceiving() async {
     final receivingProvider = context.read<ReceivingProvider>();
 
@@ -251,24 +298,47 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       return;
     }
 
+    final mode = receivingProvider.mode;
+    final String stockEffectText;
+    switch (mode) {
+      case 'return':
+        stockEffectText = 'This will decrease stock quantities.';
+        break;
+      case 'requisition':
+        final destinationName = context
+            .read<LocationProvider>()
+            .allowedLocations
+            .firstWhere(
+                (l) => l.locationId == receivingProvider.stockDestination)
+            .locationName;
+        stockEffectText = 'This will move stock to $destinationName.';
+        break;
+      default:
+        stockEffectText = 'This will increase stock quantities.';
+    }
+
     // Show confirmation dialog
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Complete Receiving'),
+        title: Text('Complete ${_modeTitle(mode)}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Supplier: ${receivingProvider.selectedSupplier?.companyName}'),
-            const SizedBox(height: 8),
+            if (mode != 'requisition')
+              Text(
+                  'Supplier: ${receivingProvider.selectedSupplier?.companyName ?? 'None'}'),
+            if (mode != 'requisition') const SizedBox(height: 8),
             Text('Items: ${receivingProvider.itemCount}'),
-            Text('Total Quantity: ${receivingProvider.totalQuantity.toStringAsFixed(0)}'),
-            Text('Total Cost: ${_formatCurrency(receivingProvider.total)}'),
+            Text(
+                'Total Quantity: ${receivingProvider.totalQuantity.toStringAsFixed(0)}'),
+            if (mode != 'requisition')
+              Text('Total Cost: ${_formatCurrency(receivingProvider.total)}'),
             const SizedBox(height: 16),
-            const Text(
-              'This will increase stock quantities.',
-              style: TextStyle(fontWeight: FontWeight.w500),
+            Text(
+              stockEffectText,
+              style: const TextStyle(fontWeight: FontWeight.w500),
             ),
           ],
         ),
@@ -304,16 +374,20 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       final receiving = receivingProvider.createReceiving();
 
       final offlineProvider = context.read<OfflineProvider>();
-      if (!context.read<ConnectivityProvider>().isOnline && offlineProvider.canQueueOffline) {
-        final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
-        final localId = await offlineProvider.createOfflineReceivingFromModel(receiving, employeeId);
+      if (!context.read<ConnectivityProvider>().isOnline &&
+          offlineProvider.canQueueOffline) {
+        final employeeId =
+            int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+        final localId = await offlineProvider.createOfflineReceivingFromModel(
+            receiving, employeeId);
         if (!mounted) return;
 
         if (localId != null) {
           receivingProvider.clearCart();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Receiving saved offline. It will be sent automatically once you\'re back online.'),
+              content: const Text(
+                  'Receiving saved offline. It will be sent automatically once you\'re back online.'),
               backgroundColor: Colors.orange.shade800,
               duration: const Duration(seconds: 5),
             ),
@@ -389,6 +463,31 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
     return '${formatter.format(amount)} TSh';
   }
 
+  // The three modes read as what they do to stock, not as generic tab
+  // names -- the app bar title mirrors this so it stays meaningful once
+  // the mode selector has scrolled out of view.
+  String _modeTitle(String mode) {
+    switch (mode) {
+      case 'return':
+        return 'Return';
+      case 'requisition':
+        return 'Requisition';
+      default:
+        return 'Receive';
+    }
+  }
+
+  Color _modeColor(String mode) {
+    switch (mode) {
+      case 'return':
+        return AppColors.error; // stock leaving, worth a second look
+      case 'requisition':
+        return AppColors.primary; // lateral move, neither gain nor loss
+      default:
+        return AppColors.success; // stock coming in
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeProvider = context.watch<ThemeProvider>();
@@ -397,7 +496,10 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : Colors.grey.shade50,
       appBar: AppBar(
-        title: const Text('New Receiving'),
+        title: Consumer<ReceivingProvider>(
+          builder: (context, receivingProvider, child) =>
+              Text(_modeTitle(receivingProvider.mode)),
+        ),
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
@@ -411,7 +513,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
               return Center(
                 child: Container(
                   margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  constraints: const BoxConstraints(maxWidth: 130),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(8),
@@ -419,14 +523,19 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.location_on, size: 16, color: Colors.white),
+                      const Icon(Icons.location_on,
+                          size: 15, color: Colors.white),
                       const SizedBox(width: 4),
-                      Text(
-                        locationProvider.selectedLocation!.locationName,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w500,
+                      Flexible(
+                        child: Text(
+                          locationProvider.selectedLocation!.locationName,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -443,11 +552,10 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                 builder: (context) => AlertDialog(
                   title: const Text('About Receivings'),
                   content: const Text(
-                    'Receivings are used to record inventory purchased from suppliers. '
-                    'This will increase your stock quantities.\n\n'
-                    '1. Select a supplier\n'
-                    '2. Add items with quantity and cost price\n'
-                    '3. Complete the receiving',
+                    'Receive records inventory purchased from suppliers and increases stock.\n\n'
+                    'Return sends items back (to a supplier, or just out of stock) and decreases stock.\n\n'
+                    'Requisition moves items from this location to another one -- only shown when you '
+                    'have more than one stock location.',
                   ),
                   actions: [
                     TextButton(
@@ -465,80 +573,230 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
         builder: (context, receivingProvider, child) {
           return Column(
             children: [
-              // Supplier selection
-              Container(
-                padding: const EdgeInsets.all(12),
-                color: isDark ? AppColors.darkSurface : AppColors.primary,
-                child: InkWell(
-                  onTap: _selectSupplier,
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: isDark ? AppColors.darkDivider : AppColors.primary,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                      color: isDark ? AppColors.darkCard : Colors.white,
-                    ),
+              // Mode selector: Receive / Return / Requisition, each an equal-
+              // width fixed cell so a long label (or a future Swahili
+              // translation of one) can never wrap mid-word the way the
+              // previous SegmentedButton did. Color follows what the mode
+              // does to stock -- green in, red out, blue sideways -- so
+              // that meaning carries past this row, not just at the moment
+              // of picking it.
+              Consumer<LocationProvider>(
+                builder: (context, locationProvider, child) {
+                  final canRequisition =
+                      locationProvider.allowedLocations.length > 1;
+                  return Container(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    color: isDark ? AppColors.darkSurface : AppColors.primary,
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.business,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                receivingProvider.selectedSupplier != null
-                                    ? receivingProvider.selectedSupplier!.companyName
-                                    : 'Select Supplier',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: receivingProvider.selectedSupplier != null
-                                      ? (isDark ? AppColors.darkText : Colors.black87)
-                                      : (isDark ? AppColors.darkTextLight : Colors.grey.shade600),
-                                ),
-                              ),
-                              if (receivingProvider.selectedSupplier == null)
-                                Text(
-                                  'Tap to select',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark ? AppColors.darkTextLight : Colors.grey.shade500,
-                                  ),
-                                ),
-                            ],
+                          child: _ModeCell(
+                            icon: Icons.call_received,
+                            label: 'Receive',
+                            color: _modeColor('receive'),
+                            selected: receivingProvider.mode == 'receive',
+                            isDark: isDark,
+                            onTap: () => receivingProvider.setMode('receive'),
                           ),
                         ),
-                        Icon(
-                          Icons.arrow_forward_ios,
-                          size: 16,
-                          color: isDark ? AppColors.darkTextLight : Colors.grey.shade400,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _ModeCell(
+                            icon: Icons.undo,
+                            label: 'Return',
+                            color: _modeColor('return'),
+                            selected: receivingProvider.mode == 'return',
+                            isDark: isDark,
+                            onTap: () => receivingProvider.setMode('return'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _ModeCell(
+                            icon: Icons.compare_arrows,
+                            label: 'Requisition',
+                            color: _modeColor('requisition'),
+                            selected: receivingProvider.mode == 'requisition',
+                            isDark: isDark,
+                            enabled: canRequisition,
+                            onTap: canRequisition
+                                ? () => receivingProvider.setMode('requisition')
+                                : null,
+                          ),
                         ),
                       ],
                     ),
+                  );
+                },
+              ),
+
+              // Supplier selection (receive/return) or destination location (requisition)
+              if (receivingProvider.mode == 'requisition')
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  color: isDark ? AppColors.darkSurface : AppColors.primary,
+                  child: InkWell(
+                    onTap: () => _selectDestination(receivingProvider),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.darkDivider
+                              : AppColors.primary,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        color: isDark ? AppColors.darkCard : Colors.white,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.compare_arrows, color: AppColors.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  receivingProvider.stockDestination != null
+                                      ? context
+                                          .read<LocationProvider>()
+                                          .allowedLocations
+                                          .firstWhere((l) =>
+                                              l.locationId ==
+                                              receivingProvider
+                                                  .stockDestination)
+                                          .locationName
+                                      : 'Select Destination Location',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: receivingProvider.stockDestination !=
+                                            null
+                                        ? (isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87)
+                                        : (isDark
+                                            ? AppColors.darkTextLight
+                                            : Colors.grey.shade600),
+                                  ),
+                                ),
+                                Text(
+                                  'Items move from here to this location',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? AppColors.darkTextLight
+                                        : Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_forward_ios,
+                            size: 16,
+                            color: isDark
+                                ? AppColors.darkTextLight
+                                : Colors.grey.shade400,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  color: isDark ? AppColors.darkSurface : AppColors.primary,
+                  child: InkWell(
+                    onTap: _selectSupplier,
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.darkDivider
+                              : AppColors.primary,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        color: isDark ? AppColors.darkCard : Colors.white,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.business,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  receivingProvider.selectedSupplier != null
+                                      ? receivingProvider
+                                          .selectedSupplier!.companyName
+                                      : (receivingProvider.mode == 'return'
+                                          ? 'Select Supplier (Optional)'
+                                          : 'Select Supplier'),
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: receivingProvider.selectedSupplier !=
+                                            null
+                                        ? (isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87)
+                                        : (isDark
+                                            ? AppColors.darkTextLight
+                                            : Colors.grey.shade600),
+                                  ),
+                                ),
+                                if (receivingProvider.selectedSupplier == null)
+                                  Text(
+                                    'Tap to select',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.darkTextLight
+                                          : Colors.grey.shade500,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_forward_ios,
+                            size: 16,
+                            color: isDark
+                                ? AppColors.darkTextLight
+                                : Colors.grey.shade400,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
 
               // Search bar
               Padding(
                 padding: const EdgeInsets.all(12.0),
                 child: TextField(
                   controller: _searchController,
-                  style: TextStyle(color: isDark ? AppColors.darkText : Colors.black87),
+                  style: TextStyle(
+                      color: isDark ? AppColors.darkText : Colors.black87),
                   decoration: InputDecoration(
                     hintText: 'Search items to receive...',
                     hintStyle: TextStyle(
-                      color: isDark ? AppColors.darkTextLight : Colors.grey.shade600,
+                      color: isDark
+                          ? AppColors.darkTextLight
+                          : Colors.grey.shade600,
                     ),
                     prefixIcon: Icon(
                       Icons.search,
-                      color: isDark ? AppColors.darkTextLight : Colors.grey.shade600,
+                      color: isDark
+                          ? AppColors.darkTextLight
+                          : Colors.grey.shade600,
                     ),
                     suffixIcon: _isSearching
                         ? Padding(
@@ -556,13 +814,17 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                       borderSide: BorderSide(
-                        color: isDark ? AppColors.darkDivider : Colors.grey.shade300,
+                        color: isDark
+                            ? AppColors.darkDivider
+                            : Colors.grey.shade300,
                       ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                       borderSide: BorderSide(
-                        color: isDark ? AppColors.darkDivider : Colors.grey.shade300,
+                        color: isDark
+                            ? AppColors.darkDivider
+                            : Colors.grey.shade300,
                       ),
                     ),
                     focusedBorder: OutlineInputBorder(
@@ -573,7 +835,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                       ),
                     ),
                     filled: true,
-                    fillColor: isDark ? AppColors.darkCard : Colors.grey.shade100,
+                    fillColor:
+                        isDark ? AppColors.darkCard : Colors.grey.shade100,
                   ),
                   onChanged: _searchItems,
                 ),
@@ -592,17 +855,22 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                           final item = _searchResults[index];
 
                           // Get stock quantity for selected location
-                          final selectedLocation = locationProvider.selectedLocation;
+                          final selectedLocation =
+                              locationProvider.selectedLocation;
                           double stockQty = 0;
                           String locationName = '';
 
-                          if (selectedLocation != null && item.quantityByLocation != null) {
-                            stockQty = item.quantityByLocation![selectedLocation.locationId] ?? 0;
+                          if (selectedLocation != null &&
+                              item.quantityByLocation != null) {
+                            stockQty = item.quantityByLocation![
+                                    selectedLocation.locationId] ??
+                                0;
                             locationName = selectedLocation.locationName;
                           }
 
                           return ListTile(
-                            tileColor: isDark ? AppColors.darkCard : Colors.white,
+                            tileColor:
+                                isDark ? AppColors.darkCard : Colors.white,
                             leading: const Icon(
                               Icons.inventory_2_outlined,
                               color: AppColors.primary,
@@ -629,14 +897,18 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                             subtitle: Text(
                               'Stock: ${stockQty.toStringAsFixed(0)} ($locationName)',
                               style: TextStyle(
-                                color: isDark ? AppColors.darkTextLight : Colors.grey.shade600,
+                                color: isDark
+                                    ? AppColors.darkTextLight
+                                    : Colors.grey.shade600,
                               ),
                             ),
                             trailing: Text(
                               _formatCurrency(item.costPrice),
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? AppColors.darkText : Colors.black87,
+                                color: isDark
+                                    ? AppColors.darkText
+                                    : Colors.black87,
                               ),
                             ),
                             onTap: () => _addItemToCart(item),
@@ -673,7 +945,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                           style: TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.w600,
-                                            color: isDark ? AppColors.darkText : Colors.black87,
+                                            color: isDark
+                                                ? AppColors.darkText
+                                                : Colors.black87,
                                           ),
                                         ),
                                       ),
@@ -692,10 +966,15 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                       Container(
                                         decoration: BoxDecoration(
                                           border: Border.all(
-                                            color: isDark ? AppColors.darkDivider : Colors.grey.shade300,
+                                            color: isDark
+                                                ? AppColors.darkDivider
+                                                : Colors.grey.shade300,
                                           ),
-                                          borderRadius: BorderRadius.circular(4),
-                                          color: isDark ? AppColors.darkBackground : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                          color: isDark
+                                              ? AppColors.darkBackground
+                                              : Colors.white,
                                         ),
                                         child: Row(
                                           children: [
@@ -703,22 +982,29 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                               icon: Icon(
                                                 Icons.remove,
                                                 size: 18,
-                                                color: isDark ? AppColors.darkText : Colors.black87,
+                                                color: isDark
+                                                    ? AppColors.darkText
+                                                    : Colors.black87,
                                               ),
                                               onPressed: () => receivingProvider
                                                   .decrementQuantity(index),
                                               padding: const EdgeInsets.all(4),
-                                              constraints: const BoxConstraints(),
+                                              constraints:
+                                                  const BoxConstraints(),
                                             ),
                                             Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                  horizontal: 12),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 12),
                                               child: Text(
-                                                item.quantity.toStringAsFixed(0),
+                                                item.quantity
+                                                    .toStringAsFixed(0),
                                                 style: TextStyle(
                                                   fontSize: 16,
                                                   fontWeight: FontWeight.w600,
-                                                  color: isDark ? AppColors.darkText : Colors.black87,
+                                                  color: isDark
+                                                      ? AppColors.darkText
+                                                      : Colors.black87,
                                                 ),
                                               ),
                                             ),
@@ -726,12 +1012,15 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                               icon: Icon(
                                                 Icons.add,
                                                 size: 18,
-                                                color: isDark ? AppColors.darkText : Colors.black87,
+                                                color: isDark
+                                                    ? AppColors.darkText
+                                                    : Colors.black87,
                                               ),
                                               onPressed: () => receivingProvider
                                                   .incrementQuantity(index),
                                               padding: const EdgeInsets.all(4),
-                                              constraints: const BoxConstraints(),
+                                              constraints:
+                                                  const BoxConstraints(),
                                             ),
                                           ],
                                         ),
@@ -747,7 +1036,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                               'Cost: ${_formatCurrency(item.costPrice)}',
                                               style: TextStyle(
                                                 fontSize: 14,
-                                                color: isDark ? AppColors.darkTextLight : Colors.grey.shade700,
+                                                color: isDark
+                                                    ? AppColors.darkTextLight
+                                                    : Colors.grey.shade700,
                                               ),
                                             ),
                                             Text(
@@ -776,14 +1067,18 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                             Icon(
                               Icons.inventory_2_outlined,
                               size: 64,
-                              color: isDark ? AppColors.darkTextLight : Colors.grey.shade400,
+                              color: isDark
+                                  ? AppColors.darkTextLight
+                                  : Colors.grey.shade400,
                             ),
                             const SizedBox(height: 16),
                             Text(
                               'No items in cart',
                               style: TextStyle(
                                 fontSize: 18,
-                                color: isDark ? AppColors.darkText : Colors.grey.shade600,
+                                color: isDark
+                                    ? AppColors.darkText
+                                    : Colors.grey.shade600,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -791,7 +1086,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                               'Search and add items to receive',
                               style: TextStyle(
                                 fontSize: 14,
-                                color: isDark ? AppColors.darkTextLight : Colors.grey.shade500,
+                                color: isDark
+                                    ? AppColors.darkTextLight
+                                    : Colors.grey.shade500,
                               ),
                             ),
                           ],
@@ -817,71 +1114,84 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                   ),
                   child: Column(
                     children: [
-                      // Payment Type dropdown
+                      // Payment Type dropdown -- meaningless for a requisition
+                      // (no money changes hands, it's just moving stock)
                       // For Leruma: Only show Credit Card option
-                      DropdownButtonFormField<String>(
-                        value: receivingProvider.paymentType,
-                        dropdownColor: isDark ? AppColors.darkCard : Colors.white,
-                        style: TextStyle(
-                          color: isDark ? AppColors.darkText : Colors.black87,
+                      if (receivingProvider.mode != 'requisition')
+                        DropdownButtonFormField<String>(
+                          value: receivingProvider.paymentType,
+                          dropdownColor:
+                              isDark ? AppColors.darkCard : Colors.white,
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkText : Colors.black87,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Payment Type',
+                            labelStyle: TextStyle(
+                              color: isDark
+                                  ? AppColors.darkTextLight
+                                  : Colors.grey.shade700,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            filled: true,
+                            fillColor: isDark
+                                ? AppColors.darkBackground
+                                : Colors.grey.shade50,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          items: _hasCreditCardOnlyFeature()
+                              ? [
+                                  // Leruma: Only Credit Card
+                                  DropdownMenuItem(
+                                    value: 'Credit Card',
+                                    child: Text(
+                                      'Credit Card',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                ]
+                              : [
+                                  // Other clients: Cash and Credit Card
+                                  DropdownMenuItem(
+                                    value: 'Cash',
+                                    child: Text(
+                                      'Cash',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'Credit Card',
+                                    child: Text(
+                                      'Credit Card',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? AppColors.darkText
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                          onChanged: _hasCreditCardOnlyFeature()
+                              ? null // Disable changing for Leruma (only one option)
+                              : (value) {
+                                  if (value != null) {
+                                    receivingProvider.setPaymentType(value);
+                                  }
+                                },
                         ),
-                        decoration: InputDecoration(
-                          labelText: 'Payment Type',
-                          labelStyle: TextStyle(
-                            color: isDark ? AppColors.darkTextLight : Colors.grey.shade700,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          filled: true,
-                          fillColor: isDark ? AppColors.darkBackground : Colors.grey.shade50,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                        ),
-                        items: _hasCreditCardOnlyFeature()
-                            ? [
-                                // Leruma: Only Credit Card
-                                DropdownMenuItem(
-                                  value: 'Credit Card',
-                                  child: Text(
-                                    'Credit Card',
-                                    style: TextStyle(
-                                      color: isDark ? AppColors.darkText : Colors.black87,
-                                    ),
-                                  ),
-                                ),
-                              ]
-                            : [
-                                // Other clients: Cash and Credit Card
-                                DropdownMenuItem(
-                                  value: 'Cash',
-                                  child: Text(
-                                    'Cash',
-                                    style: TextStyle(
-                                      color: isDark ? AppColors.darkText : Colors.black87,
-                                    ),
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'Credit Card',
-                                  child: Text(
-                                    'Credit Card',
-                                    style: TextStyle(
-                                      color: isDark ? AppColors.darkText : Colors.black87,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                        onChanged: _hasCreditCardOnlyFeature()
-                            ? null  // Disable changing for Leruma (only one option)
-                            : (value) {
-                                if (value != null) {
-                                  receivingProvider.setPaymentType(value);
-                                }
-                              },
-                      ),
                       // Reference and Comment fields hidden per user request
                       // const SizedBox(height: 8),
                       // // Reference field
@@ -947,7 +1257,9 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                                 '${receivingProvider.itemCount} items',
                                 style: TextStyle(
                                   fontSize: 14,
-                                  color: isDark ? AppColors.darkTextLight : Colors.grey,
+                                  color: isDark
+                                      ? AppColors.darkTextLight
+                                      : Colors.grey,
                                 ),
                               ),
                               Text(
@@ -961,7 +1273,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
                             ],
                           ),
                           ElevatedButton.icon(
-                            onPressed: _isProcessing ? null : _completeReceiving,
+                            onPressed:
+                                _isProcessing ? null : _completeReceiving,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.success,
                               padding: const EdgeInsets.symmetric(
@@ -995,6 +1308,75 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
         },
       ),
       bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),
+    );
+  }
+}
+
+// One cell of the Receive/Return/Requisition mode selector. A plain Row of
+// equal Expanded cells with the icon stacked above the label -- rather than
+// Material's SegmentedButton, whose intrinsic per-segment width left no room
+// for "Requisition" next to an icon and wrapped it mid-word.
+class _ModeCell extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool selected;
+  final bool isDark;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  const _ModeCell({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.isDark,
+    this.enabled = true,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final mutedColor = isDark ? AppColors.darkTextLight : Colors.grey.shade400;
+    final foreground = selected ? Colors.white : (enabled ? color : mutedColor);
+
+    return Material(
+      color: selected ? color : (isDark ? AppColors.darkCard : Colors.white),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? color
+                  : (isDark ? AppColors.darkDivider : Colors.grey.shade300),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: foreground),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

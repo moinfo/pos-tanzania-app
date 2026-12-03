@@ -17,6 +17,8 @@ import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/permission_wrapper.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../../providers/offline_provider.dart';
+import '../../utils/formatters.dart';
 import '../pdf_viewer_screen.dart';
 import 'new_banking_screen.dart';
 
@@ -31,6 +33,10 @@ class _BankingListScreenState extends State<BankingListScreen> {
   final ApiService _apiService = ApiService();
 
   List<BankingListItem> _bankings = [];
+  // Deposits saved offline and not yet synced -- otherwise the list goes
+  // back to "No banking transactions found" right after the "saved offline"
+  // toast, which looks like the entry was lost rather than just pending.
+  List<Map<String, dynamic>> _pendingBanking = [];
   bool _isLoading = false;
   String? _errorMessage;
   // Default to today - will be updated based on permission
@@ -49,7 +55,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
   Future<void> _initializeLocation() async {
     if (!mounted) return;
     final locationProvider = context.read<LocationProvider>();
-    await locationProvider.initialize(moduleId: 'sales'); // Use sales permissions
+    await locationProvider.initialize(
+        moduleId: 'sales'); // Use sales permissions
 
     // Default date is always today - permission only controls if user can change it
     setState(() {
@@ -73,6 +80,12 @@ class _BankingListScreenState extends State<BankingListScreen> {
       final locationProvider = context.read<LocationProvider>();
       final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
+      final offlineProvider = context.read<OfflineProvider>();
+      final pending = offlineProvider.isInitialized
+          ? await offlineProvider.getUnsyncedBanking(
+              stockLocationId: selectedLocationId)
+          : <Map<String, dynamic>>[];
+
       final response = await _apiService.getBankingList(
         startDate: startDateStr,
         endDate: endDateStr,
@@ -85,11 +98,14 @@ class _BankingListScreenState extends State<BankingListScreen> {
           _bankings = response.data!;
           // Sort by date (newest first)
           _bankings.sort((a, b) => b.date.compareTo(a.date));
+          _pendingBanking = pending;
           _isLoading = false;
         });
       } else {
         setState(() {
-          _errorMessage = response.message ?? 'Failed to load banking transactions';
+          _errorMessage =
+              response.message ?? 'Failed to load banking transactions';
+          _pendingBanking = pending;
           _isLoading = false;
         });
       }
@@ -101,6 +117,71 @@ class _BankingListScreenState extends State<BankingListScreen> {
     }
   }
 
+  List<Widget> _buildPendingBankingCards(bool isDark) {
+    if (_pendingBanking.isEmpty) return [];
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Text(
+          'PENDING SYNC (${_pendingBanking.length})',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Colors.orange.shade800,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+      ..._pendingBanking.map((row) {
+        final isFailed = row['sync_status'] == 2;
+        final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color:
+                (isFailed ? Colors.red : Colors.orange).withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: (isFailed ? Colors.red : Colors.orange)
+                    .withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isFailed ? Icons.error_outline : Icons.hourglass_empty,
+                color: isFailed ? Colors.red : Colors.orange.shade800,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      row['bank_name'] as String? ?? 'Banking deposit',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      isFailed
+                          ? 'Failed to sync -- will retry'
+                          : 'Saved offline -- not yet sent',
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                Formatters.formatCurrency(amount),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        );
+      }),
+    ];
+  }
+
   Future<void> _onRefresh() async {
     await _loadBankings();
   }
@@ -108,7 +189,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
   Future<void> _selectDateRange() async {
     // Check for date range filter permission
     final permissionProvider = context.read<PermissionProvider>();
-    final hasDateRangePermission = permissionProvider.hasPermission(PermissionIds.bankingDateRangeFilter);
+    final hasDateRangePermission =
+        permissionProvider.hasPermission(PermissionIds.bankingDateRangeFilter);
 
     if (!hasDateRangePermission) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -143,7 +225,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
       },
     );
 
-    if (picked != null && picked != DateTimeRange(start: _startDate, end: _endDate)) {
+    if (picked != null &&
+        picked != DateTimeRange(start: _startDate, end: _endDate)) {
       setState(() {
         _startDate = picked.start;
         _endDate = picked.end;
@@ -185,7 +268,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
             'Are you sure you want to delete this banking transaction?\n\n'
             'Bank: ${banking.bankName}\n'
             'Amount: ${_formatCurrency(banking.amount)}',
-            style: TextStyle(color: isDark ? AppColors.darkText : AppColors.text),
+            style:
+                TextStyle(color: isDark ? AppColors.darkText : AppColors.text),
           ),
           actions: [
             TextButton(
@@ -309,7 +393,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                 leading: const Icon(Icons.visibility, color: AppColors.primary),
                 title: Text(
                   'View File',
-                  style: TextStyle(color: isDark ? Colors.white : AppColors.text),
+                  style:
+                      TextStyle(color: isDark ? Colors.white : AppColors.text),
                 ),
                 onTap: () {
                   Navigator.pop(context);
@@ -320,7 +405,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                 leading: const Icon(Icons.download, color: AppColors.success),
                 title: Text(
                   'Download File',
-                  style: TextStyle(color: isDark ? Colors.white : AppColors.text),
+                  style:
+                      TextStyle(color: isDark ? Colors.white : AppColors.text),
                 ),
                 onTap: () {
                   Navigator.pop(context);
@@ -331,7 +417,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                 leading: const Icon(Icons.share, color: AppColors.warning),
                 title: Text(
                   'Share File',
-                  style: TextStyle(color: isDark ? Colors.white : AppColors.text),
+                  style:
+                      TextStyle(color: isDark ? Colors.white : AppColors.text),
                 ),
                 onTap: () {
                   Navigator.pop(context);
@@ -408,7 +495,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.error, size: 48, color: AppColors.error),
+                              Icon(Icons.error,
+                                  size: 48, color: AppColors.error),
                               SizedBox(height: 8),
                               Text(
                                 'Failed to load image',
@@ -579,9 +667,12 @@ class _BankingListScreenState extends State<BankingListScreen> {
     final selectedLocation = locationProvider.selectedLocation;
     final locations = locationProvider.allowedLocations;
     final permissionProvider = context.watch<PermissionProvider>();
-    final hasEditPermission = permissionProvider.hasPermission(PermissionIds.bankingEditDeposit);
-    final hasDeletePermission = permissionProvider.hasPermission(PermissionIds.bankingDeleteDeposit);
-    final hasDateRangePermission = permissionProvider.hasPermission(PermissionIds.bankingDateRangeFilter);
+    final hasEditPermission =
+        permissionProvider.hasPermission(PermissionIds.bankingEditDeposit);
+    final hasDeletePermission =
+        permissionProvider.hasPermission(PermissionIds.bankingDeleteDeposit);
+    final hasDateRangePermission =
+        permissionProvider.hasPermission(PermissionIds.bankingDateRangeFilter);
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
@@ -608,7 +699,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
               color: isDark ? AppColors.darkCard : Colors.white,
               offset: const Offset(0, 50),
               onSelected: (locationId) {
-                final location = locations.firstWhere((loc) => loc.locationId == locationId);
+                final location =
+                    locations.firstWhere((loc) => loc.locationId == locationId);
                 locationProvider.selectLocation(location);
                 _loadBankings();
               },
@@ -621,7 +713,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                         Icon(
                           Icons.location_on,
                           size: 18,
-                          color: selectedLocation?.locationId == location.locationId
+                          color: selectedLocation?.locationId ==
+                                  location.locationId
                               ? AppColors.primary
                               : (isDark ? Colors.white70 : AppColors.textLight),
                         ),
@@ -629,10 +722,12 @@ class _BankingListScreenState extends State<BankingListScreen> {
                         Text(
                           location.locationName,
                           style: TextStyle(
-                            color: selectedLocation?.locationId == location.locationId
+                            color: selectedLocation?.locationId ==
+                                    location.locationId
                                 ? AppColors.primary
                                 : (isDark ? Colors.white : AppColors.text),
-                            fontWeight: selectedLocation?.locationId == location.locationId
+                            fontWeight: selectedLocation?.locationId ==
+                                    location.locationId
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
@@ -671,7 +766,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                 Expanded(
                   child: Row(
                     children: [
-                      Icon(Icons.date_range,
+                      Icon(
+                        Icons.date_range,
                         size: 18,
                         color: AppColors.primary,
                       ),
@@ -682,7 +778,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w500,
-                            color: isDark ? AppColors.darkText : AppColors.primary,
+                            color:
+                                isDark ? AppColors.darkText : AppColors.primary,
                           ),
                         ),
                       ),
@@ -714,377 +811,609 @@ class _BankingListScreenState extends State<BankingListScreen> {
                 ),
               ),
               child: _isLoading
-          ? _buildSkeletonList(isDark)
-          : _errorMessage != null
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.error_outline,
-                          size: 64, color: AppColors.error),
-                      const SizedBox(height: 16),
-                      Text(_errorMessage!,
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: isDark ? AppColors.darkText : AppColors.text,
-                          )),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: _loadBankings,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                )
-              : _bankings.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.account_balance,
-                              size: 64, color: isDark ? AppColors.darkTextLight : Colors.grey.shade400),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No banking transactions found',
-                            style: TextStyle(
-                              fontSize: 18,
-                              color: isDark ? AppColors.darkText : Colors.grey.shade600,
-                            ),
+                  ? _buildSkeletonList(isDark)
+                  : _errorMessage != null
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.error_outline,
+                                  size: 64, color: AppColors.error),
+                              const SizedBox(height: 16),
+                              Text(_errorMessage!,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    color: isDark
+                                        ? AppColors.darkText
+                                        : AppColors.text,
+                                  )),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                onPressed: _loadBankings,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Start by creating your first banking transaction',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: isDark ? AppColors.darkTextLight : Colors.grey.shade500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _onRefresh,
-                      child: ListView.builder(
-                        itemCount: _bankings.length,
-                        itemBuilder: (context, index) {
-                          final banking = _bankings[index];
-                          final bankColor = _getBankColor(banking.bankName);
-
-                          return Container(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            child: GlassmorphicCard(
-                              isDark: isDark,
-                              child: Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Header: Bank name and amount
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        // Bank icon with gradient
-                                        Container(
-                                          width: 48,
-                                          height: 48,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(12),
-                                            gradient: LinearGradient(
-                                              colors: [
-                                                bankColor.withOpacity(0.8),
-                                                bankColor,
-                                              ],
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: bankColor.withOpacity(0.3),
-                                                blurRadius: 8,
-                                                offset: const Offset(0, 4),
-                                              ),
-                                            ],
-                                          ),
-                                          child: const Icon(
-                                            Icons.account_balance,
-                                            size: 24,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                banking.bankName,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 17,
-                                                  color: isDark ? AppColors.darkText : AppColors.text,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              // Amount in badge
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.primary.withOpacity(0.1),
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                    color: AppColors.primary.withOpacity(0.3),
-                                                    width: 1,
-                                                  ),
-                                                ),
-                                                child: Text(
-                                                  _formatCurrency(banking.amount),
-                                                  style: const TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: AppColors.primary,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        // Action buttons
-                                        Column(
-                                          children: [
-                                            if (hasEditPermission)
-                                              Container(
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.primary.withOpacity(0.1),
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: IconButton(
-                                                  icon: const Icon(Icons.edit, color: AppColors.primary, size: 20),
-                                                  onPressed: () => _navigateToEditBanking(banking),
-                                                  padding: const EdgeInsets.all(8),
-                                                  constraints: const BoxConstraints(),
-                                                  tooltip: 'Edit banking',
-                                                ),
-                                              ),
-                                            if (hasEditPermission && hasDeletePermission)
-                                              const SizedBox(height: 8),
-                                            if (hasDeletePermission)
-                                              Container(
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.error.withOpacity(0.1),
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: IconButton(
-                                                  icon: const Icon(Icons.delete, color: AppColors.error, size: 20),
-                                                  onPressed: () => _deleteBanking(banking),
-                                                  padding: const EdgeInsets.all(8),
-                                                  constraints: const BoxConstraints(),
-                                                  tooltip: 'Delete banking',
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ],
+                        )
+                      : _bankings.isEmpty && _pendingBanking.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.account_balance,
+                                      size: 64,
+                                      color: isDark
+                                          ? AppColors.darkTextLight
+                                          : Colors.grey.shade400),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'No banking transactions found',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      color: isDark
+                                          ? AppColors.darkText
+                                          : Colors.grey.shade600,
                                     ),
-                                  const SizedBox(height: 12),
-                                  // File attachment indicator
-                                  if (banking.picFile != null && banking.picFile!.isNotEmpty) ...[
-                                    GestureDetector(
-                                      onTap: () => _showFileOptions(banking.picFile!),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            colors: [
-                                              AppColors.primary.withOpacity(0.1),
-                                              AppColors.primary.withOpacity(0.05),
-                                            ],
-                                            begin: Alignment.centerLeft,
-                                            end: Alignment.centerRight,
-                                          ),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: AppColors.primary.withOpacity(0.3),
-                                            width: 1,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              banking.picFile!.toLowerCase().endsWith('.pdf')
-                                                  ? Icons.picture_as_pdf
-                                                  : Icons.image,
-                                              size: 18,
-                                              color: AppColors.primary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                'Banking Slip Attached',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: AppColors.primary,
-                                                ),
-                                              ),
-                                            ),
-                                            Icon(
-                                              Icons.visibility,
-                                              size: 18,
-                                              color: AppColors.primary,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                  ],
-                                  // Details section in containers
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Container(
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: isDark
-                                                ? AppColors.darkBackground.withOpacity(0.5)
-                                                : Colors.grey.shade50,
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.person,
-                                                    size: 14,
-                                                    color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    'Depositor',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                                      fontWeight: FontWeight.w500,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                banking.depositor,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isDark ? AppColors.darkText : AppColors.text,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Container(
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: isDark
-                                                ? AppColors.darkBackground.withOpacity(0.5)
-                                                : Colors.grey.shade50,
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.calendar_today,
-                                                    size: 14,
-                                                    color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    'Date',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                                      fontWeight: FontWeight.w500,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                _formatDate(banking.date),
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isDark ? AppColors.darkText : AppColors.text,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
                                   ),
                                   const SizedBox(height: 8),
-                                  // Supervisor
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
+                                  Text(
+                                    'Start by creating your first banking transaction',
+                                    style: TextStyle(
+                                      fontSize: 14,
                                       color: isDark
-                                          ? AppColors.darkBackground.withOpacity(0.5)
-                                          : Colors.grey.shade50,
-                                      borderRadius: BorderRadius.circular(8),
+                                          ? AppColors.darkTextLight
+                                          : Colors.grey.shade500,
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              Icons.supervisor_account,
-                                              size: 14,
-                                              color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Supervisor',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: isDark ? AppColors.darkTextLight : AppColors.textLight,
-                                                fontWeight: FontWeight.w500,
+                                  ),
+                                ],
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: _onRefresh,
+                              child: Column(
+                                children: [
+                                  ..._buildPendingBankingCards(isDark),
+                                  Expanded(
+                                    child: ListView.builder(
+                                      itemCount: _bankings.length,
+                                      itemBuilder: (context, index) {
+                                        final banking = _bankings[index];
+                                        final bankColor =
+                                            _getBankColor(banking.bankName);
+
+                                        return Container(
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          child: GlassmorphicCard(
+                                            isDark: isDark,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.all(16.0),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  // Header: Bank name and amount
+                                                  Row(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      // Bank icon with gradient
+                                                      Container(
+                                                        width: 48,
+                                                        height: 48,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(12),
+                                                          gradient:
+                                                              LinearGradient(
+                                                            colors: [
+                                                              bankColor
+                                                                  .withOpacity(
+                                                                      0.8),
+                                                              bankColor,
+                                                            ],
+                                                            begin: Alignment
+                                                                .topLeft,
+                                                            end: Alignment
+                                                                .bottomRight,
+                                                          ),
+                                                          boxShadow: [
+                                                            BoxShadow(
+                                                              color: bankColor
+                                                                  .withOpacity(
+                                                                      0.3),
+                                                              blurRadius: 8,
+                                                              offset:
+                                                                  const Offset(
+                                                                      0, 4),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons.account_balance,
+                                                          size: 24,
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 12),
+                                                      Expanded(
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Text(
+                                                              banking.bankName,
+                                                              style: TextStyle(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .bold,
+                                                                fontSize: 17,
+                                                                color: isDark
+                                                                    ? AppColors
+                                                                        .darkText
+                                                                    : AppColors
+                                                                        .text,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(
+                                                                height: 8),
+                                                            // Amount in badge
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          12,
+                                                                      vertical:
+                                                                          6),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: AppColors
+                                                                    .primary
+                                                                    .withOpacity(
+                                                                        0.1),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                                border:
+                                                                    Border.all(
+                                                                  color: AppColors
+                                                                      .primary
+                                                                      .withOpacity(
+                                                                          0.3),
+                                                                  width: 1,
+                                                                ),
+                                                              ),
+                                                              child: Text(
+                                                                _formatCurrency(
+                                                                    banking
+                                                                        .amount),
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontSize: 16,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                  color: AppColors
+                                                                      .primary,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      // Action buttons
+                                                      Column(
+                                                        children: [
+                                                          if (hasEditPermission)
+                                                            Container(
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: AppColors
+                                                                    .primary
+                                                                    .withOpacity(
+                                                                        0.1),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                              ),
+                                                              child: IconButton(
+                                                                icon: const Icon(
+                                                                    Icons.edit,
+                                                                    color: AppColors
+                                                                        .primary,
+                                                                    size: 20),
+                                                                onPressed: () =>
+                                                                    _navigateToEditBanking(
+                                                                        banking),
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .all(8),
+                                                                constraints:
+                                                                    const BoxConstraints(),
+                                                                tooltip:
+                                                                    'Edit banking',
+                                                              ),
+                                                            ),
+                                                          if (hasEditPermission &&
+                                                              hasDeletePermission)
+                                                            const SizedBox(
+                                                                height: 8),
+                                                          if (hasDeletePermission)
+                                                            Container(
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: AppColors
+                                                                    .error
+                                                                    .withOpacity(
+                                                                        0.1),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                              ),
+                                                              child: IconButton(
+                                                                icon: const Icon(
+                                                                    Icons
+                                                                        .delete,
+                                                                    color: AppColors
+                                                                        .error,
+                                                                    size: 20),
+                                                                onPressed: () =>
+                                                                    _deleteBanking(
+                                                                        banking),
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .all(8),
+                                                                constraints:
+                                                                    const BoxConstraints(),
+                                                                tooltip:
+                                                                    'Delete banking',
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  // File attachment indicator
+                                                  if (banking.picFile != null &&
+                                                      banking.picFile!
+                                                          .isNotEmpty) ...[
+                                                    GestureDetector(
+                                                      onTap: () =>
+                                                          _showFileOptions(
+                                                              banking.picFile!),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 12,
+                                                                vertical: 8),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          gradient:
+                                                              LinearGradient(
+                                                            colors: [
+                                                              AppColors.primary
+                                                                  .withOpacity(
+                                                                      0.1),
+                                                              AppColors.primary
+                                                                  .withOpacity(
+                                                                      0.05),
+                                                            ],
+                                                            begin: Alignment
+                                                                .centerLeft,
+                                                            end: Alignment
+                                                                .centerRight,
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(8),
+                                                          border: Border.all(
+                                                            color: AppColors
+                                                                .primary
+                                                                .withOpacity(
+                                                                    0.3),
+                                                            width: 1,
+                                                          ),
+                                                        ),
+                                                        child: Row(
+                                                          children: [
+                                                            Icon(
+                                                              banking.picFile!
+                                                                      .toLowerCase()
+                                                                      .endsWith(
+                                                                          '.pdf')
+                                                                  ? Icons
+                                                                      .picture_as_pdf
+                                                                  : Icons.image,
+                                                              size: 18,
+                                                              color: AppColors
+                                                                  .primary,
+                                                            ),
+                                                            const SizedBox(
+                                                                width: 8),
+                                                            Expanded(
+                                                              child: Text(
+                                                                'Banking Slip Attached',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: AppColors
+                                                                      .primary,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            Icon(
+                                                              Icons.visibility,
+                                                              size: 18,
+                                                              color: AppColors
+                                                                  .primary,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                  ],
+                                                  // Details section in containers
+                                                  Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .all(10),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: isDark
+                                                                ? AppColors
+                                                                    .darkBackground
+                                                                    .withOpacity(
+                                                                        0.5)
+                                                                : Colors.grey
+                                                                    .shade50,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                          ),
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Row(
+                                                                children: [
+                                                                  Icon(
+                                                                    Icons
+                                                                        .person,
+                                                                    size: 14,
+                                                                    color: isDark
+                                                                        ? AppColors
+                                                                            .darkTextLight
+                                                                        : AppColors
+                                                                            .textLight,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      width: 4),
+                                                                  Text(
+                                                                    'Depositor',
+                                                                    style:
+                                                                        TextStyle(
+                                                                      fontSize:
+                                                                          11,
+                                                                      color: isDark
+                                                                          ? AppColors
+                                                                              .darkTextLight
+                                                                          : AppColors
+                                                                              .textLight,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w500,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 4),
+                                                              Text(
+                                                                banking
+                                                                    .depositor,
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: isDark
+                                                                      ? AppColors
+                                                                          .darkText
+                                                                      : AppColors
+                                                                          .text,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .all(10),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: isDark
+                                                                ? AppColors
+                                                                    .darkBackground
+                                                                    .withOpacity(
+                                                                        0.5)
+                                                                : Colors.grey
+                                                                    .shade50,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                          ),
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Row(
+                                                                children: [
+                                                                  Icon(
+                                                                    Icons
+                                                                        .calendar_today,
+                                                                    size: 14,
+                                                                    color: isDark
+                                                                        ? AppColors
+                                                                            .darkTextLight
+                                                                        : AppColors
+                                                                            .textLight,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      width: 4),
+                                                                  Text(
+                                                                    'Date',
+                                                                    style:
+                                                                        TextStyle(
+                                                                      fontSize:
+                                                                          11,
+                                                                      color: isDark
+                                                                          ? AppColors
+                                                                              .darkTextLight
+                                                                          : AppColors
+                                                                              .textLight,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w500,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 4),
+                                                              Text(
+                                                                _formatDate(
+                                                                    banking
+                                                                        .date),
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: isDark
+                                                                      ? AppColors
+                                                                          .darkText
+                                                                      : AppColors
+                                                                          .text,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  // Supervisor
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            10),
+                                                    decoration: BoxDecoration(
+                                                      color: isDark
+                                                          ? AppColors
+                                                              .darkBackground
+                                                              .withOpacity(0.5)
+                                                          : Colors.grey.shade50,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                    ),
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Row(
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .supervisor_account,
+                                                              size: 14,
+                                                              color: isDark
+                                                                  ? AppColors
+                                                                      .darkTextLight
+                                                                  : AppColors
+                                                                      .textLight,
+                                                            ),
+                                                            const SizedBox(
+                                                                width: 4),
+                                                            Text(
+                                                              'Supervisor',
+                                                              style: TextStyle(
+                                                                fontSize: 11,
+                                                                color: isDark
+                                                                    ? AppColors
+                                                                        .darkTextLight
+                                                                    : AppColors
+                                                                        .textLight,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(
+                                                            height: 4),
+                                                        Text(
+                                                          banking
+                                                              .supervisorName,
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: isDark
+                                                                ? AppColors
+                                                                    .darkText
+                                                                : AppColors
+                                                                    .text,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          banking.supervisorName,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: isDark ? AppColors.darkText : AppColors.text,
                                           ),
-                                        ),
-                                      ],
+                                        );
+                                      },
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
             ),
           ),
         ],
@@ -1120,7 +1449,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
             children: [
               Row(
                 children: [
-                  SkeletonLoader(width: 44, height: 44, borderRadius: 12, isDark: isDark),
+                  SkeletonLoader(
+                      width: 44, height: 44, borderRadius: 12, isDark: isDark),
                   const SizedBox(width: 12),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1132,7 +1462,8 @@ class _BankingListScreenState extends State<BankingListScreen> {
                   ),
                 ],
               ),
-              SkeletonLoader(width: 80, height: 24, borderRadius: 12, isDark: isDark),
+              SkeletonLoader(
+                  width: 80, height: 24, borderRadius: 12, isDark: isDark),
             ],
           ),
           const SizedBox(height: 16),

@@ -9,7 +9,7 @@ class DatabaseService {
   static Database? _database;
 
   // Database version - increment when schema changes
-  static const int _databaseVersion = 4;
+  static const int _databaseVersion = 5;
 
   // Private constructor for singleton
   DatabaseService._();
@@ -421,13 +421,16 @@ class DatabaseService {
       CREATE TABLE receivings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         server_receiving_id INTEGER,
-        supplier_id INTEGER NOT NULL,
+        supplier_id INTEGER,
         employee_id INTEGER NOT NULL,
         receiving_time TEXT NOT NULL,
         payment_type TEXT,
         reference TEXT,
         comment TEXT,
         stock_location_id INTEGER,
+        mode TEXT DEFAULT 'receive',
+        stock_source INTEGER,
+        stock_destination INTEGER,
         total REAL DEFAULT 0,
         sync_status INTEGER DEFAULT 0,
         sync_error TEXT,
@@ -844,7 +847,8 @@ class DatabaseService {
         cached_at TEXT DEFAULT CURRENT_TIMESTAMP
       )
     ''');
-    batch.execute('CREATE INDEX idx_sales_history_time ON sales_history_cache(sale_time)');
+    batch.execute(
+        'CREATE INDEX idx_sales_history_time ON sales_history_cache(sale_time)');
 
     batch.execute('''
       CREATE TABLE receivings_history_cache (
@@ -860,7 +864,8 @@ class DatabaseService {
         cached_at TEXT DEFAULT CURRENT_TIMESTAMP
       )
     ''');
-    batch.execute('CREATE INDEX idx_receivings_history_time ON receivings_history_cache(receiving_time)');
+    batch.execute(
+        'CREATE INDEX idx_receivings_history_time ON receivings_history_cache(receiving_time)');
 
     // =====================================================
     // APP CONFIGURATION
@@ -898,29 +903,44 @@ class DatabaseService {
     batch.execute('CREATE INDEX idx_items_name ON items(name)');
     batch.execute('CREATE INDEX idx_items_category ON items(category)');
     batch.execute('CREATE INDEX idx_items_supplier ON items(supplier_id)');
-    batch.execute('CREATE INDEX idx_item_quantities_location ON item_quantities(location_id)');
-    batch.execute('CREATE INDEX idx_item_quantities_item ON item_quantities(item_id)');
+    batch.execute(
+        'CREATE INDEX idx_item_quantities_location ON item_quantities(location_id)');
+    batch.execute(
+        'CREATE INDEX idx_item_quantities_item ON item_quantities(item_id)');
     batch.execute('CREATE INDEX idx_people_phone ON people(phone_number)');
-    batch.execute('CREATE INDEX idx_people_name ON people(first_name, last_name)');
+    batch.execute(
+        'CREATE INDEX idx_people_name ON people(first_name, last_name)');
     batch.execute('CREATE INDEX idx_sales_sync_status ON sales(sync_status)');
     batch.execute('CREATE INDEX idx_sales_date ON sales(sale_time)');
     batch.execute('CREATE INDEX idx_sales_customer ON sales(customer_id)');
     batch.execute('CREATE INDEX idx_sales_employee ON sales(employee_id)');
-    batch.execute('CREATE INDEX idx_sales_location ON sales(stock_location_id)');
+    batch
+        .execute('CREATE INDEX idx_sales_location ON sales(stock_location_id)');
     batch.execute('CREATE INDEX idx_sale_items_sale ON sale_items(sale_id)');
     batch.execute('CREATE INDEX idx_sale_items_item ON sale_items(item_id)');
-    batch.execute('CREATE INDEX idx_expenses_sync_status ON expenses(sync_status)');
+    batch.execute(
+        'CREATE INDEX idx_expenses_sync_status ON expenses(sync_status)');
     batch.execute('CREATE INDEX idx_expenses_date ON expenses(date)');
-    batch.execute('CREATE INDEX idx_receivings_sync_status ON receivings(sync_status)');
-    batch.execute('CREATE INDEX idx_receivings_supplier ON receivings(supplier_id)');
-    batch.execute('CREATE INDEX idx_sync_queue_status ON sync_queue(sync_status)');
-    batch.execute('CREATE INDEX idx_sync_queue_entity ON sync_queue(entity_type, entity_id)');
-    batch.execute('CREATE INDEX idx_one_time_discounts_customer ON one_time_discounts(customer_id)');
-    batch.execute('CREATE INDEX idx_one_time_discounts_item ON one_time_discounts(item_id)');
-    batch.execute('CREATE INDEX idx_debits_credits_client ON debits_credits(client_id)');
-    batch.execute('CREATE INDEX idx_customer_deposits_customer ON customer_deposits(customer_id)');
-    batch.execute('CREATE INDEX idx_customer_cards_uid ON customer_cards(card_uid)');
-    batch.execute('CREATE INDEX idx_customer_cards_customer ON customer_cards(customer_id)');
+    batch.execute(
+        'CREATE INDEX idx_receivings_sync_status ON receivings(sync_status)');
+    batch.execute(
+        'CREATE INDEX idx_receivings_supplier ON receivings(supplier_id)');
+    batch.execute(
+        'CREATE INDEX idx_sync_queue_status ON sync_queue(sync_status)');
+    batch.execute(
+        'CREATE INDEX idx_sync_queue_entity ON sync_queue(entity_type, entity_id)');
+    batch.execute(
+        'CREATE INDEX idx_one_time_discounts_customer ON one_time_discounts(customer_id)');
+    batch.execute(
+        'CREATE INDEX idx_one_time_discounts_item ON one_time_discounts(item_id)');
+    batch.execute(
+        'CREATE INDEX idx_debits_credits_client ON debits_credits(client_id)');
+    batch.execute(
+        'CREATE INDEX idx_customer_deposits_customer ON customer_deposits(customer_id)');
+    batch.execute(
+        'CREATE INDEX idx_customer_cards_uid ON customer_cards(card_uid)');
+    batch.execute(
+        'CREATE INDEX idx_customer_cards_customer ON customer_cards(customer_id)');
 
     await batch.commit(noResult: true);
 
@@ -929,7 +949,8 @@ class DatabaseService {
 
   /// Handle database upgrades
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    debugPrint('DatabaseService: Upgrading database from v$oldVersion to v$newVersion');
+    debugPrint(
+        'DatabaseService: Upgrading database from v$oldVersion to v$newVersion');
 
     if (oldVersion < 2) {
       // receiving_items had no column for the sell price at all -- an
@@ -937,7 +958,8 @@ class DatabaseService {
       // unit_price once synced (SyncService._convertLocalReceivingToModel
       // already defaults it to 0 when absent, which is exactly the loss
       // this adds the column to avoid).
-      await db.execute('ALTER TABLE receiving_items ADD COLUMN item_unit_price REAL DEFAULT 0');
+      await db.execute(
+          'ALTER TABLE receiving_items ADD COLUMN item_unit_price REAL DEFAULT 0');
     }
 
     if (oldVersion < 3) {
@@ -974,7 +996,8 @@ class DatabaseService {
           cached_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
       ''');
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_sales_history_time ON sales_history_cache(sale_time)');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_sales_history_time ON sales_history_cache(sale_time)');
 
       await db.execute('''
         CREATE TABLE IF NOT EXISTS receivings_history_cache (
@@ -990,7 +1013,49 @@ class DatabaseService {
           cached_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
       ''');
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_receivings_history_time ON receivings_history_cache(receiving_time)');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_receivings_history_time ON receivings_history_cache(receiving_time)');
+    }
+
+    if (oldVersion < 5) {
+      // Return and requisition support: requisition never has a supplier
+      // and a return may not either, but supplier_id was NOT NULL -- SQLite
+      // can't drop a column constraint in place, so the table is rebuilt.
+      // foreign_keys is never turned on for this database (see _initDatabase),
+      // so recreating the parent table mid-migration doesn't disturb the
+      // receiving_items rows that reference it by id.
+      await db.execute('ALTER TABLE receivings RENAME TO receivings_old');
+      await db.execute('''
+        CREATE TABLE receivings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          server_receiving_id INTEGER,
+          supplier_id INTEGER,
+          employee_id INTEGER NOT NULL,
+          receiving_time TEXT NOT NULL,
+          payment_type TEXT,
+          reference TEXT,
+          comment TEXT,
+          stock_location_id INTEGER,
+          mode TEXT DEFAULT 'receive',
+          stock_source INTEGER,
+          stock_destination INTEGER,
+          total REAL DEFAULT 0,
+          sync_status INTEGER DEFAULT 0,
+          sync_error TEXT,
+          sync_timestamp TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+      await db.execute('''
+        INSERT INTO receivings (id, server_receiving_id, supplier_id, employee_id, receiving_time,
+          payment_type, reference, comment, stock_location_id, total, sync_status, sync_error,
+          sync_timestamp, created_at)
+        SELECT id, server_receiving_id, supplier_id, employee_id, receiving_time,
+          payment_type, reference, comment, stock_location_id, total, sync_status, sync_error,
+          sync_timestamp, created_at
+        FROM receivings_old
+      ''');
+      await db.execute('DROP TABLE receivings_old');
     }
   }
 
@@ -1011,13 +1076,20 @@ class DatabaseService {
 
     final stats = <String, int>{};
     final tables = [
-      'items', 'customers', 'suppliers', 'sales', 'expenses',
-      'receivings', 'sync_queue', 'one_time_discounts'
+      'items',
+      'customers',
+      'suppliers',
+      'sales',
+      'expenses',
+      'receivings',
+      'sync_queue',
+      'one_time_discounts'
     ];
 
     for (final table in tables) {
       try {
-        final result = await _database!.rawQuery('SELECT COUNT(*) as count FROM $table');
+        final result =
+            await _database!.rawQuery('SELECT COUNT(*) as count FROM $table');
         stats[table] = Sqflite.firstIntValue(result) ?? 0;
       } catch (e) {
         stats[table] = 0;
@@ -1046,13 +1118,16 @@ class DatabaseService {
   }
 
   /// Update a record in a table
-  Future<int> update(String table, Map<String, dynamic> data, String where, List<dynamic> whereArgs) async {
+  Future<int> update(String table, Map<String, dynamic> data, String where,
+      List<dynamic> whereArgs) async {
     if (_database == null) throw Exception('Database not initialized');
-    return await _database!.update(table, data, where: where, whereArgs: whereArgs);
+    return await _database!
+        .update(table, data, where: where, whereArgs: whereArgs);
   }
 
   /// Delete a record from a table
-  Future<int> delete(String table, String where, List<dynamic> whereArgs) async {
+  Future<int> delete(
+      String table, String where, List<dynamic> whereArgs) async {
     if (_database == null) throw Exception('Database not initialized');
     return await _database!.delete(table, where: where, whereArgs: whereArgs);
   }
@@ -1078,7 +1153,8 @@ class DatabaseService {
   }
 
   /// Execute raw SQL query
-  Future<List<Map<String, dynamic>>> rawQuery(String sql, [List<dynamic>? arguments]) async {
+  Future<List<Map<String, dynamic>>> rawQuery(String sql,
+      [List<dynamic>? arguments]) async {
     if (_database == null) throw Exception('Database not initialized');
     return await _database!.rawQuery(sql, arguments);
   }
@@ -1189,7 +1265,8 @@ class DatabaseService {
   }
 
   /// Update item quantity locally (after sale)
-  Future<void> updateItemQuantity(int itemId, int locationId, double quantityChange) async {
+  Future<void> updateItemQuantity(
+      int itemId, int locationId, double quantityChange) async {
     if (_database == null) throw Exception('Database not initialized');
 
     await _database!.rawUpdate('''
@@ -1227,7 +1304,8 @@ class DatabaseService {
         'comments': customer['comments'],
         'last_synced_at': now,
       };
-      batch.insert('people', personData, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('people', personData,
+          conflictAlgorithm: ConflictAlgorithm.replace);
 
       // Save to customers table
       final customerData = {
@@ -1246,7 +1324,8 @@ class DatabaseService {
         'bad_debtor': customer['bad_debtor'] ?? 0,
         'last_synced_at': now,
       };
-      batch.insert('customers', customerData, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('customers', customerData,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -1271,7 +1350,8 @@ class DatabaseService {
     final args = <dynamic>[];
 
     if (search != null && search.isNotEmpty) {
-      conditions.add('(p.first_name LIKE ? OR p.last_name LIKE ? OR p.phone_number LIKE ? OR c.company_name LIKE ?)');
+      conditions.add(
+          '(p.first_name LIKE ? OR p.last_name LIKE ? OR p.phone_number LIKE ? OR c.company_name LIKE ?)');
       args.add('%$search%');
       args.add('%$search%');
       args.add('%$search%');
@@ -1296,7 +1376,10 @@ class DatabaseService {
   // =====================================================
 
   /// Create a local sale (offline)
-  Future<int> createLocalSale(Map<String, dynamic> sale, List<Map<String, dynamic>> items, List<Map<String, dynamic>> payments) async {
+  Future<int> createLocalSale(
+      Map<String, dynamic> sale,
+      List<Map<String, dynamic>> items,
+      List<Map<String, dynamic>> payments) async {
     if (_database == null) throw Exception('Database not initialized');
 
     return await _database!.transaction((txn) async {
@@ -1341,7 +1424,8 @@ class DatabaseService {
   /// Save a receiving offline -- same shape as createLocalSale(), one
   /// transaction covering the receiving row, its items, and the sync_queue
   /// entry SyncService._syncReceivings() picks up later.
-  Future<int> createLocalReceiving(Map<String, dynamic> receiving, List<Map<String, dynamic>> items) async {
+  Future<int> createLocalReceiving(
+      Map<String, dynamic> receiving, List<Map<String, dynamic>> items) async {
     if (_database == null) throw Exception('Database not initialized');
 
     return await _database!.transaction((txn) async {
@@ -1365,7 +1449,8 @@ class DatabaseService {
         'created_at': DateTime.now().toIso8601String(),
       });
 
-      debugPrint('DatabaseService: Created local receiving with id $receivingId');
+      debugPrint(
+          'DatabaseService: Created local receiving with id $receivingId');
       return receivingId;
     });
   }
@@ -1383,7 +1468,8 @@ class DatabaseService {
   }
 
   /// Update sale sync status
-  Future<void> updateSaleSyncStatus(int localSaleId, int status, {int? serverSaleId, String? error}) async {
+  Future<void> updateSaleSyncStatus(int localSaleId, int status,
+      {int? serverSaleId, String? error}) async {
     if (_database == null) throw Exception('Database not initialized');
 
     final data = <String, dynamic>{
@@ -1411,13 +1497,16 @@ class DatabaseService {
   Future<Map<String, dynamic>?> getSaleWithDetails(int saleId) async {
     if (_database == null) throw Exception('Database not initialized');
 
-    final sales = await _database!.query('sales', where: 'id = ?', whereArgs: [saleId]);
+    final sales =
+        await _database!.query('sales', where: 'id = ?', whereArgs: [saleId]);
     if (sales.isEmpty) return null;
 
     final sale = Map<String, dynamic>.from(sales.first);
 
-    sale['items'] = await _database!.query('sale_items', where: 'sale_id = ?', whereArgs: [saleId]);
-    sale['payments'] = await _database!.query('sale_payments', where: 'sale_id = ?', whereArgs: [saleId]);
+    sale['items'] = await _database!
+        .query('sale_items', where: 'sale_id = ?', whereArgs: [saleId]);
+    sale['payments'] = await _database!
+        .query('sale_payments', where: 'sale_id = ?', whereArgs: [saleId]);
 
     return sale;
   }
@@ -1427,7 +1516,8 @@ class DatabaseService {
   // =====================================================
 
   /// Get pending sync items
-  Future<List<Map<String, dynamic>>> getPendingSyncItems({String? entityType, int limit = 50}) async {
+  Future<List<Map<String, dynamic>>> getPendingSyncItems(
+      {String? entityType, int limit = 50}) async {
     if (_database == null) throw Exception('Database not initialized');
 
     String? where;
@@ -1474,7 +1564,8 @@ class DatabaseService {
   }
 
   /// Update sync queue item status
-  Future<void> updateSyncQueueStatus(int id, int status, {String? error}) async {
+  Future<void> updateSyncQueueStatus(int id, int status,
+      {String? error}) async {
     if (_database == null) throw Exception('Database not initialized');
 
     final data = <String, dynamic>{
@@ -1493,7 +1584,8 @@ class DatabaseService {
         [status, data['last_attempted_at'], error, id],
       );
     } else {
-      await _database!.update('sync_queue', data, where: 'id = ?', whereArgs: [id]);
+      await _database!
+          .update('sync_queue', data, where: 'id = ?', whereArgs: [id]);
     }
   }
 
@@ -1507,19 +1599,23 @@ class DatabaseService {
   Future<Map<String, int>> getSyncQueueCounts() async {
     if (_database == null) return {'pending': 0, 'failed': 0};
 
-    final pending = Sqflite.firstIntValue(
-      await _database!.rawQuery('SELECT COUNT(*) FROM sync_queue WHERE sync_status = ?', [syncStatusPending])
-    ) ?? 0;
+    final pending = Sqflite.firstIntValue(await _database!.rawQuery(
+            'SELECT COUNT(*) FROM sync_queue WHERE sync_status = ?',
+            [syncStatusPending])) ??
+        0;
 
-    final failed = Sqflite.firstIntValue(
-      await _database!.rawQuery('SELECT COUNT(*) FROM sync_queue WHERE sync_status = ?', [syncStatusFailed])
-    ) ?? 0;
+    final failed = Sqflite.firstIntValue(await _database!.rawQuery(
+            'SELECT COUNT(*) FROM sync_queue WHERE sync_status = ?',
+            [syncStatusFailed])) ??
+        0;
 
     return {'pending': pending, 'failed': failed};
   }
 
   /// Add to sync log
-  Future<void> addSyncLog(String entityType, int entityId, int? serverId, String action, String status, {String? message}) async {
+  Future<void> addSyncLog(String entityType, int entityId, int? serverId,
+      String action, String status,
+      {String? message}) async {
     if (_database == null) throw Exception('Database not initialized');
 
     await _database!.insert('sync_log', {
@@ -1589,7 +1685,8 @@ class DatabaseService {
         'city': supplier['city'],
         'last_synced_at': now,
       };
-      batch.insert('people', personData, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('people', personData,
+          conflictAlgorithm: ConflictAlgorithm.replace);
 
       // Save to suppliers table
       final supplierData = {
@@ -1600,7 +1697,8 @@ class DatabaseService {
         'deleted': supplier['deleted'] ?? 0,
         'last_synced_at': now,
       };
-      batch.insert('suppliers', supplierData, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('suppliers', supplierData,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -1665,7 +1763,8 @@ class DatabaseService {
     submission['sync_status'] = syncStatusPending;
     submission['created_at'] = DateTime.now().toIso8601String();
 
-    final submissionId = await _database!.insert('cash_submissions', submission);
+    final submissionId =
+        await _database!.insert('cash_submissions', submission);
 
     await _database!.insert('sync_queue', {
       'entity_type': 'cash_submission',
@@ -1676,7 +1775,8 @@ class DatabaseService {
       'created_at': DateTime.now().toIso8601String(),
     });
 
-    debugPrint('DatabaseService: Created local cash submission with id $submissionId');
+    debugPrint(
+        'DatabaseService: Created local cash submission with id $submissionId');
     return submissionId;
   }
 
@@ -1700,6 +1800,123 @@ class DatabaseService {
 
     debugPrint('DatabaseService: Created local banking with id $bankingId');
     return bankingId;
+  }
+
+  /// Expenses not yet synced (pending or failed), newest first -- so the
+  /// Expenses list can show what was just entered offline instead of going
+  /// blank until the real sync completes. Cash submissions and banking have
+  /// the same need and the same shape (see below).
+  Future<List<Map<String, dynamic>>> getLocalUnsyncedExpenses(
+      {int? stockLocationId}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    var where = 'sync_status IN (?, ?)';
+    final args = <dynamic>[syncStatusPending, syncStatusFailed];
+    if (stockLocationId != null) {
+      where += ' AND stock_location_id = ?';
+      args.add(stockLocationId);
+    }
+    return await _database!.query(
+      'expenses',
+      where: where,
+      whereArgs: args,
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getLocalUnsyncedCashSubmissions(
+      {int? locationId}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    var where = 'sync_status IN (?, ?)';
+    final args = <dynamic>[syncStatusPending, syncStatusFailed];
+    if (locationId != null) {
+      where += ' AND location_id = ?';
+      args.add(locationId);
+    }
+    return await _database!.query(
+      'cash_submissions',
+      where: where,
+      whereArgs: args,
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getLocalUnsyncedBanking(
+      {int? stockLocationId}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    var where = 'sync_status IN (?, ?)';
+    final args = <dynamic>[syncStatusPending, syncStatusFailed];
+    if (stockLocationId != null) {
+      where += ' AND stock_location_id = ?';
+      args.add(stockLocationId);
+    }
+    return await _database!.query(
+      'banking',
+      where: where,
+      whereArgs: args,
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  /// Sales/receivings created offline and not yet synced -- same reasoning
+  /// as getLocalUnsyncedExpenses() above: Sales History/Receivings List only
+  /// cache what the SERVER already knows about (synced via
+  /// syncSalesHistory()/syncReceivingsHistory()), so a record still sitting
+  /// in the local sync_queue would otherwise be invisible in those lists
+  /// until it actually syncs.
+  Future<List<Map<String, dynamic>>> getLocalUnsyncedSales(
+      {int? stockLocationId}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    var where = 'sync_status IN (?, ?)';
+    final args = <dynamic>[syncStatusPending, syncStatusFailed];
+    if (stockLocationId != null) {
+      where += ' AND stock_location_id = ?';
+      args.add(stockLocationId);
+    }
+    return await _database!.query('sales',
+        where: where, whereArgs: args, orderBy: 'created_at DESC');
+  }
+
+  /// Line items for a sale still sitting in sync_queue, keyed by the LOCAL
+  /// sales.id (not server_sale_id, since it doesn't have one yet) -- used to
+  /// show "what did I actually sell" for a pending sale, which the normal
+  /// sale-details screen can't do offline since it fetches by server ID.
+  Future<List<Map<String, dynamic>>> getLocalSaleItems(int localSaleId) async {
+    if (_database == null) throw Exception('Database not initialized');
+    return await _database!.query('sale_items',
+        where: 'sale_id = ?', whereArgs: [localSaleId], orderBy: 'line ASC');
+  }
+
+  Future<List<Map<String, dynamic>>> getLocalUnsyncedReceivings(
+      {int? stockLocationId}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    var where = 'sync_status IN (?, ?)';
+    final args = <dynamic>[syncStatusPending, syncStatusFailed];
+    if (stockLocationId != null) {
+      where += ' AND stock_location_id = ?';
+      args.add(stockLocationId);
+    }
+    return await _database!.query('receivings',
+        where: where, whereArgs: args, orderBy: 'created_at DESC');
+  }
+
+  /// How many pending/failed sync_queue rows exist per entity type, for the
+  /// "Pending Sync" breakdown (what IS all that, concretely) rather than a
+  /// bare count.
+  Future<Map<String, int>> getPendingSyncCountsByType(
+      {bool failedOnly = false}) async {
+    if (_database == null) throw Exception('Database not initialized');
+    final rows = failedOnly
+        ? await _database!.rawQuery(
+            'SELECT entity_type, COUNT(*) as count FROM sync_queue WHERE sync_status = ? GROUP BY entity_type',
+            [syncStatusFailed],
+          )
+        : await _database!.rawQuery(
+            'SELECT entity_type, COUNT(*) as count FROM sync_queue WHERE sync_status IN (?, ?) GROUP BY entity_type',
+            [syncStatusPending, syncStatusFailed],
+          );
+    return {
+      for (final r in rows) r['entity_type'] as String: r['count'] as int
+    };
   }
 
   // =====================================================
@@ -1748,7 +1965,8 @@ class DatabaseService {
   /// everything on every sync.
   Future<String?> getLatestCachedSaleTime() async {
     if (_database == null) throw Exception('Database not initialized');
-    final rows = await _database!.rawQuery('SELECT MAX(sale_time) AS t FROM sales_history_cache');
+    final rows = await _database!
+        .rawQuery('SELECT MAX(sale_time) AS t FROM sales_history_cache');
     return rows.first['t'] as String?;
   }
 
@@ -1811,7 +2029,8 @@ class DatabaseService {
 
   Future<String?> getLatestCachedReceivingTime() async {
     if (_database == null) throw Exception('Database not initialized');
-    final rows = await _database!.rawQuery('SELECT MAX(receiving_time) AS t FROM receivings_history_cache');
+    final rows = await _database!.rawQuery(
+        'SELECT MAX(receiving_time) AS t FROM receivings_history_cache');
     return rows.first['t'] as String?;
   }
 
@@ -1837,7 +2056,8 @@ class DatabaseService {
     if (search != null && search.isNotEmpty) {
       // Same fields api/Receivings.php::index() searches -- supplier name,
       // reference, or the receiving id itself.
-      where.add('(supplier_name LIKE ? OR reference LIKE ? OR CAST(receiving_id AS TEXT) LIKE ?)');
+      where.add(
+          '(supplier_name LIKE ? OR reference LIKE ? OR CAST(receiving_id AS TEXT) LIKE ?)');
       whereArgs.addAll(['%$search%', '%$search%', '%$search%']);
     }
 
@@ -1852,7 +2072,8 @@ class DatabaseService {
   }
 
   /// Save expense categories
-  Future<void> saveExpenseCategories(List<Map<String, dynamic>> categories) async {
+  Future<void> saveExpenseCategories(
+      List<Map<String, dynamic>> categories) async {
     if (_database == null) throw Exception('Database not initialized');
 
     final batch = _database!.batch();
@@ -1860,11 +2081,13 @@ class DatabaseService {
 
     for (final category in categories) {
       category['last_synced_at'] = now;
-      batch.insert('expense_categories', category, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('expense_categories', category,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
-    debugPrint('DatabaseService: Saved ${categories.length} expense categories');
+    debugPrint(
+        'DatabaseService: Saved ${categories.length} expense categories');
   }
 
   /// Get expense categories
@@ -1891,7 +2114,8 @@ class DatabaseService {
 
     for (final location in locations) {
       location['last_synced_at'] = now;
-      batch.insert('stock_locations', location, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('stock_locations', location,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -1914,7 +2138,8 @@ class DatabaseService {
   // =====================================================
 
   /// Save one time discounts
-  Future<void> saveOneTimeDiscounts(List<Map<String, dynamic>> discounts) async {
+  Future<void> saveOneTimeDiscounts(
+      List<Map<String, dynamic>> discounts) async {
     if (_database == null) throw Exception('Database not initialized');
 
     final batch = _database!.batch();
@@ -1923,7 +2148,8 @@ class DatabaseService {
     for (final discount in discounts) {
       discount['last_synced_at'] = now;
       discount['sync_status'] = syncStatusSynced;
-      batch.insert('one_time_discounts', discount, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('one_time_discounts', discount,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -1947,7 +2173,13 @@ class DatabaseService {
         AND (expires_at IS NULL OR expires_at > ?)
         AND used_at IS NULL AND deleted_at IS NULL
       ''',
-      whereArgs: [customerId, itemId, locationId, quantity, DateTime.now().toIso8601String()],
+      whereArgs: [
+        customerId,
+        itemId,
+        locationId,
+        quantity,
+        DateTime.now().toIso8601String()
+      ],
     );
   }
 
@@ -1981,7 +2213,8 @@ class DatabaseService {
 
     for (final offer in offers) {
       offer['last_synced_at'] = now;
-      batch.insert('item_quantity_offers', offer, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('item_quantity_offers', offer,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -1989,7 +2222,8 @@ class DatabaseService {
   }
 
   /// Get active offers for an item
-  Future<List<Map<String, dynamic>>> getActiveOffersForItem(int itemId, int locationId) async {
+  Future<List<Map<String, dynamic>>> getActiveOffersForItem(
+      int itemId, int locationId) async {
     if (_database == null) throw Exception('Database not initialized');
 
     final now = DateTime.now().toIso8601String();
@@ -2026,12 +2260,16 @@ class DatabaseService {
     await _database!.delete('item_quantity_offers');
 
     // Clear synced transactions (keep pending)
-    await _database!.delete('sales', where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
-    await _database!.delete('expenses', where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
-    await _database!.delete('receivings', where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
+    await _database!.delete('sales',
+        where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
+    await _database!.delete('expenses',
+        where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
+    await _database!.delete('receivings',
+        where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
 
     // Clear completed sync queue items
-    await _database!.delete('sync_queue', where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
+    await _database!.delete('sync_queue',
+        where: 'sync_status = ?', whereArgs: [syncStatusSynced]);
 
     // Reset sync timestamps
     await _database!.delete('sync_timestamps');
@@ -2056,12 +2294,14 @@ class DatabaseService {
         'customer_id': card['customer_id'] ?? card['person_id'],
         'card_uid': card['card_uid'],
         'card_type': card['card_type'] ?? 'nfc',
-        'is_active': card['is_active'] == true || card['is_active'] == 1 ? 1 : 0,
+        'is_active':
+            card['is_active'] == true || card['is_active'] == 1 ? 1 : 0,
         'last_synced_at': now,
         'created_at': card['created_at'] ?? now,
         'updated_at': card['updated_at'] ?? now,
       };
-      batch.insert('customer_cards', cardData, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert('customer_cards', cardData,
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);

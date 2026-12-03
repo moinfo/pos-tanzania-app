@@ -105,8 +105,9 @@ class OfflineProvider extends ChangeNotifier {
   /// How long the oldest unsynced record has been waiting, or null when
   /// nothing is queued. Shown on the lockout screen so it reads as "22h
   /// unsynced" rather than just a bare item count.
-  Duration? get oldestPendingAge =>
-      _oldestPendingSyncTime == null ? null : DateTime.now().difference(_oldestPendingSyncTime!);
+  Duration? get oldestPendingAge => _oldestPendingSyncTime == null
+      ? null
+      : DateTime.now().difference(_oldestPendingSyncTime!);
 
   /// True once something has sat unsynced past lockoutThreshold -- see
   /// MyApp's MaterialApp.builder, which is what actually blocks the UI on
@@ -218,6 +219,16 @@ class OfflineProvider extends ChangeNotifier {
 
     // Only sync master data if online AND data is stale (older than 24 hours) or first time
     if (_connectivityProvider.isOnline) {
+      // Push whatever's left in the queue from a previous offline session.
+      // _onConnectivityChanged() (below) is the other trigger for this, but
+      // it only fires on a later transition -- if the app launches already
+      // online (the common case: close it offline, reopen once back on
+      // WiFi), that listener was attached after ConnectivityProvider's own
+      // startup check already fired, so no transition event follows and
+      // queued sales/receivings/etc. would otherwise sit untouched until a
+      // manual "Sync Now" or some later real connectivity flap.
+      unawaited(_syncService?.syncAll());
+
       final shouldSync = await _shouldSyncMasterData();
       if (shouldSync) {
         await syncMasterData();
@@ -243,7 +254,9 @@ class OfflineProvider extends ChangeNotifier {
   /// History list itself shows; viewing one sale's full detail still needs
   /// a live call, same as it always has.
   Future<void> syncSalesHistory() async {
-    if (!_isInitialized || _databaseService == null || !_connectivityProvider.isOnline) return;
+    if (!_isInitialized ||
+        _databaseService == null ||
+        !_connectivityProvider.isOnline) return;
 
     try {
       final latest = await _databaseService!.getLatestCachedSaleTime();
@@ -252,7 +265,10 @@ class OfflineProvider extends ChangeNotifier {
       // tracking "has this exact second been seen" precision.
       final startDate = latest == null
           ? null
-          : DateTime.parse(latest).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+          : DateTime.parse(latest)
+              .subtract(const Duration(days: 1))
+              .toIso8601String()
+              .substring(0, 10);
       final endDate = DateTime.now().toIso8601String().substring(0, 10);
 
       const pageSize = 200;
@@ -270,8 +286,10 @@ class OfflineProvider extends ChangeNotifier {
         final rows = (response.data!['sales'] as List?) ?? [];
         if (rows.isEmpty) break;
 
-        await _databaseService!.upsertSalesHistory(rows.cast<Map<String, dynamic>>());
-        debugPrint('OfflineProvider: Cached ${rows.length} sales history rows (offset $offset)');
+        await _databaseService!
+            .upsertSalesHistory(rows.cast<Map<String, dynamic>>());
+        debugPrint(
+            'OfflineProvider: Cached ${rows.length} sales history rows (offset $offset)');
 
         if (rows.length < pageSize) break;
         offset += pageSize;
@@ -283,7 +301,9 @@ class OfflineProvider extends ChangeNotifier {
 
   /// Same as syncSalesHistory(), for Receivings List.
   Future<void> syncReceivingsHistory() async {
-    if (!_isInitialized || _databaseService == null || !_connectivityProvider.isOnline) return;
+    if (!_isInitialized ||
+        _databaseService == null ||
+        !_connectivityProvider.isOnline) return;
 
     try {
       final latest = await _databaseService!.getLatestCachedReceivingTime();
@@ -295,7 +315,10 @@ class OfflineProvider extends ChangeNotifier {
       // would silently undercut the "full history on first run" promise.
       final startDate = latest == null
           ? '2000-01-01'
-          : DateTime.parse(latest).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+          : DateTime.parse(latest)
+              .subtract(const Duration(days: 1))
+              .toIso8601String()
+              .substring(0, 10);
       final endDate = DateTime.now().toIso8601String().substring(0, 10);
 
       const pageSize = 200;
@@ -313,8 +336,10 @@ class OfflineProvider extends ChangeNotifier {
         final rows = (response.data!['receivings'] as List?) ?? [];
         if (rows.isEmpty) break;
 
-        await _databaseService!.upsertReceivingsHistory(rows.cast<Map<String, dynamic>>());
-        debugPrint('OfflineProvider: Cached ${rows.length} receivings history rows (offset $offset)');
+        await _databaseService!
+            .upsertReceivingsHistory(rows.cast<Map<String, dynamic>>());
+        debugPrint(
+            'OfflineProvider: Cached ${rows.length} receivings history rows (offset $offset)');
 
         if (rows.length < pageSize) break;
         offset += pageSize;
@@ -349,7 +374,8 @@ class OfflineProvider extends ChangeNotifier {
 
   /// Handle connectivity changes
   void _onConnectivityChanged() {
-    debugPrint('OfflineProvider: Connectivity changed - Online: ${_connectivityProvider.isOnline}');
+    debugPrint(
+        'OfflineProvider: Connectivity changed - Online: ${_connectivityProvider.isOnline}');
 
     if (_connectivityProvider.isOnline && _isInitialized) {
       // Trigger sync when coming back online
@@ -392,7 +418,8 @@ class OfflineProvider extends ChangeNotifier {
 
   /// Handle individual item sync
   void _onItemSynced(SyncResult result) {
-    debugPrint('OfflineProvider: Item synced - ${result.entityType} ${result.entityId}: ${result.success}');
+    debugPrint(
+        'OfflineProvider: Item synced - ${result.entityType} ${result.entityId}: ${result.success}');
     _updateSyncCounts();
   }
 
@@ -402,7 +429,8 @@ class OfflineProvider extends ChangeNotifier {
       final counts = await _databaseService!.getSyncQueueCounts();
       _pendingSyncCount = counts['pending'] ?? 0;
       _failedSyncCount = counts['failed'] ?? 0;
-      _oldestPendingSyncTime = await _databaseService!.getOldestPendingSyncTime();
+      _oldestPendingSyncTime =
+          await _databaseService!.getOldestPendingSyncTime();
       notifyListeners();
     }
   }
@@ -494,11 +522,13 @@ class OfflineProvider extends ChangeNotifier {
     try {
       final response = await _apiService.getAllStockLocations();
       if (response.isSuccess && response.data != null) {
-        final locations = response.data!.map((l) => {
-          'location_id': l.locationId,
-          'location_name': l.locationName,
-          'deleted': l.deleted ? 1 : 0,
-        }).toList();
+        final locations = response.data!
+            .map((l) => {
+                  'location_id': l.locationId,
+                  'location_name': l.locationName,
+                  'deleted': l.deleted ? 1 : 0,
+                })
+            .toList();
 
         await _databaseService!.saveStockLocations(locations);
         await _databaseService!.updateLastSyncTimestamp('stock_locations');
@@ -522,28 +552,32 @@ class OfflineProvider extends ChangeNotifier {
           offset: offset,
         );
 
-        if (response.isSuccess && response.data != null && response.data!.isNotEmpty) {
-          final items = response.data!.map((item) => {
-            'item_id': item.itemId,
-            'name': item.name,
-            'category': item.category,
-            'supplier_id': item.supplierId,
-            'item_number': item.itemNumber,
-            'description': item.description,
-            'cost_price': item.costPrice,
-            'unit_price': item.unitPrice,
-            'reorder_level': item.reorderLevel,
-            'stock_type': item.stockType,
-            'item_type': item.itemType,
-            'is_serialized': item.isSerialized ? 1 : 0,
-            'discount_limit': item.discountLimit,
-            'tax1_name': item.tax1Name,
-            'tax1_percent': item.tax1Percent,
-            'tax2_name': item.tax2Name,
-            'tax2_percent': item.tax2Percent,
-            'dormant': 0,
-            'is_deleted': 0,
-          }).toList();
+        if (response.isSuccess &&
+            response.data != null &&
+            response.data!.isNotEmpty) {
+          final items = response.data!
+              .map((item) => {
+                    'item_id': item.itemId,
+                    'name': item.name,
+                    'category': item.category,
+                    'supplier_id': item.supplierId,
+                    'item_number': item.itemNumber,
+                    'description': item.description,
+                    'cost_price': item.costPrice,
+                    'unit_price': item.unitPrice,
+                    'reorder_level': item.reorderLevel,
+                    'stock_type': item.stockType,
+                    'item_type': item.itemType,
+                    'is_serialized': item.isSerialized ? 1 : 0,
+                    'discount_limit': item.discountLimit,
+                    'tax1_name': item.tax1Name,
+                    'tax1_percent': item.tax1Percent,
+                    'tax2_name': item.tax2Name,
+                    'tax2_percent': item.tax2Percent,
+                    'dormant': 0,
+                    'is_deleted': 0,
+                  })
+              .toList();
 
           await _databaseService!.saveItems(items);
 
@@ -591,25 +625,29 @@ class OfflineProvider extends ChangeNotifier {
           offset: offset,
         );
 
-        if (response.isSuccess && response.data != null && response.data!.isNotEmpty) {
-          final customers = response.data!.map((c) => {
-            'person_id': c.personId,
-            'first_name': c.firstName,
-            'last_name': c.lastName,
-            'phone_number': c.phoneNumber,
-            'email': c.email,
-            'address1': c.address1,
-            'address2': c.address2,
-            'city': c.city,
-            'company_name': c.companyName,
-            'discount_percent': c.discount,
-            'discount_type': c.discountType,
-            'is_allowed_credit': c.isAllowedCredit ? 1 : 0,
-            'credit_limit': c.creditLimit,
-            'balance': c.balance,
-            'taxable': c.taxable ? 1 : 0,
-            'dormant': c.dormant == 'DORMANT' ? 1 : 0,
-          }).toList();
+        if (response.isSuccess &&
+            response.data != null &&
+            response.data!.isNotEmpty) {
+          final customers = response.data!
+              .map((c) => {
+                    'person_id': c.personId,
+                    'first_name': c.firstName,
+                    'last_name': c.lastName,
+                    'phone_number': c.phoneNumber,
+                    'email': c.email,
+                    'address1': c.address1,
+                    'address2': c.address2,
+                    'city': c.city,
+                    'company_name': c.companyName,
+                    'discount_percent': c.discount,
+                    'discount_type': c.discountType,
+                    'is_allowed_credit': c.isAllowedCredit ? 1 : 0,
+                    'credit_limit': c.creditLimit,
+                    'balance': c.balance,
+                    'taxable': c.taxable ? 1 : 0,
+                    'dormant': c.dormant == 'DORMANT' ? 1 : 0,
+                  })
+              .toList();
 
           await _databaseService!.saveCustomers(customers);
 
@@ -631,17 +669,19 @@ class OfflineProvider extends ChangeNotifier {
     try {
       final response = await _apiService.getSuppliers();
       if (response.isSuccess && response.data != null) {
-        final suppliers = response.data!.map((s) => {
-          'person_id': s.supplierId,
-          'first_name': s.firstName,
-          'last_name': s.lastName,
-          'phone_number': s.phoneNumber,
-          'email': s.email,
-          'company_name': s.companyName,
-          'agency_name': s.agencyName,
-          'account_number': s.accountNumber,
-          'deleted': 0,
-        }).toList();
+        final suppliers = response.data!
+            .map((s) => {
+                  'person_id': s.supplierId,
+                  'first_name': s.firstName,
+                  'last_name': s.lastName,
+                  'phone_number': s.phoneNumber,
+                  'email': s.email,
+                  'company_name': s.companyName,
+                  'agency_name': s.agencyName,
+                  'account_number': s.accountNumber,
+                  'deleted': 0,
+                })
+            .toList();
 
         await _databaseService!.saveSuppliers(suppliers);
         await _databaseService!.updateLastSyncTimestamp('suppliers');
@@ -656,12 +696,14 @@ class OfflineProvider extends ChangeNotifier {
     try {
       final response = await _apiService.getExpenseCategories();
       if (response.isSuccess && response.data != null) {
-        final categories = response.data!.map((c) => {
-          'expense_category_id': c.id,
-          'category_name': c.name,
-          'category_description': c.description ?? '',
-          'deleted': 0,
-        }).toList();
+        final categories = response.data!
+            .map((c) => {
+                  'expense_category_id': c.id,
+                  'category_name': c.name,
+                  'category_description': c.description ?? '',
+                  'deleted': 0,
+                })
+            .toList();
 
         await _databaseService!.saveExpenseCategories(categories);
         await _databaseService!.updateLastSyncTimestamp('expense_categories');
@@ -684,14 +726,16 @@ class OfflineProvider extends ChangeNotifier {
       // Get stock locations first to sync offers for all locations
       final locationsResponse = await _apiService.getAllStockLocations();
       if (!locationsResponse.isSuccess || locationsResponse.data == null) {
-        debugPrint('OfflineProvider: No stock locations available for syncing offers');
+        debugPrint(
+            'OfflineProvider: No stock locations available for syncing offers');
         return;
       }
 
       final allOffers = <Map<String, dynamic>>[];
 
       for (final location in locationsResponse.data!) {
-        final response = await _apiService.getActiveOffers(locationId: location.locationId);
+        final response =
+            await _apiService.getActiveOffers(locationId: location.locationId);
         if (response.isSuccess && response.data != null) {
           for (final o in response.data!.offers) {
             allOffers.add({
@@ -762,6 +806,97 @@ class OfflineProvider extends ChangeNotifier {
   // OFFLINE DATA RETRIEVAL METHODS
   // =====================================================
 
+  /// Expenses/cash submissions/banking entries created offline and not yet
+  /// synced -- so their list screens can show what was just entered instead
+  /// of appearing empty until the real sync completes (sales/receivings
+  /// don't need this: they show in Sales History/Receivings List once
+  /// synced, and are a bigger, already-scoped history cache).
+  Future<List<Map<String, dynamic>>> getUnsyncedExpenses(
+      {int? stockLocationId}) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!
+          .getLocalUnsyncedExpenses(stockLocationId: stockLocationId);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting unsynced expenses - $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedCashSubmissions(
+      {int? locationId}) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!
+          .getLocalUnsyncedCashSubmissions(locationId: locationId);
+    } catch (e) {
+      debugPrint(
+          'OfflineProvider: Error getting unsynced cash submissions - $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedBanking(
+      {int? stockLocationId}) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!
+          .getLocalUnsyncedBanking(stockLocationId: stockLocationId);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting unsynced banking - $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedSales(
+      {int? stockLocationId}) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!
+          .getLocalUnsyncedSales(stockLocationId: stockLocationId);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting unsynced sales - $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getPendingSaleItems(
+      int localSaleId) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!.getLocalSaleItems(localSaleId);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting pending sale items - $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedReceivings(
+      {int? stockLocationId}) async {
+    if (_databaseService == null) return [];
+    try {
+      return await _databaseService!
+          .getLocalUnsyncedReceivings(stockLocationId: stockLocationId);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting unsynced receivings - $e');
+      return [];
+    }
+  }
+
+  /// Breakdown of the bare "Pending Sync" count by entity type, for the
+  /// Sync Status sheet's detail view.
+  Future<Map<String, int>> getPendingSyncBreakdown(
+      {bool failedOnly = false}) async {
+    if (_databaseService == null) return {};
+    try {
+      return await _databaseService!
+          .getPendingSyncCountsByType(failedOnly: failedOnly);
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting pending sync breakdown - $e');
+      return {};
+    }
+  }
+
   /// Get items from local database (for offline use)
   Future<List<Map<String, dynamic>>> getOfflineItems({
     int? locationId,
@@ -802,7 +937,8 @@ class OfflineProvider extends ChangeNotifier {
         search: search,
         limit: limit,
       );
-      debugPrint('👥 Loaded ${customers.length} customers from offline database');
+      debugPrint(
+          '👥 Loaded ${customers.length} customers from offline database');
       return customers;
     } catch (e) {
       debugPrint('OfflineProvider: Error getting offline customers - $e');
@@ -830,7 +966,8 @@ class OfflineProvider extends ChangeNotifier {
       'sale_time': sale.saleTime,
       'sale_status': sale.saleStatus,
       'sale_type': sale.saleType,
-      if (sale.comment != null && sale.comment!.isNotEmpty) 'comment': sale.comment,
+      if (sale.comment != null && sale.comment!.isNotEmpty)
+        'comment': sale.comment,
       'subtotal': sale.subtotal,
       'tax_total': sale.taxTotal,
       'total': sale.total,
@@ -850,7 +987,8 @@ class OfflineProvider extends ChangeNotifier {
               if (i.stockLocationId != null) 'item_location': i.stockLocationId,
               if (i.description != null) 'description': i.description,
               if (i.serialNumber != null) 'serialnumber': i.serialNumber,
-              if (i.quantityOfferId != null) 'quantity_offer_id': i.quantityOfferId,
+              if (i.quantityOfferId != null)
+                'quantity_offer_id': i.quantityOfferId,
               'quantity_offer_free': i.quantityOfferFree ? 1 : 0,
               if (i.parentLine != null) 'parent_line': i.parentLine,
             })
@@ -875,9 +1013,11 @@ class OfflineProvider extends ChangeNotifier {
         final locationId = item.stockLocationId ?? stockLocationId;
         if (locationId == null) continue;
         try {
-          await _databaseService!.updateItemQuantity(item.itemId, locationId, -item.quantity);
+          await _databaseService!
+              .updateItemQuantity(item.itemId, locationId, -item.quantity);
         } catch (e) {
-          debugPrint('OfflineProvider: Could not deduct local stock for item ${item.itemId} - $e');
+          debugPrint(
+              'OfflineProvider: Could not deduct local stock for item ${item.itemId} - $e');
         }
       }
     }
@@ -886,14 +1026,18 @@ class OfflineProvider extends ChangeNotifier {
   }
 
   /// Create a sale offline (saves to local database for later sync)
-  Future<int?> createOfflineSale(Map<String, dynamic> sale, List<Map<String, dynamic>> items, List<Map<String, dynamic>> payments) async {
+  Future<int?> createOfflineSale(
+      Map<String, dynamic> sale,
+      List<Map<String, dynamic>> items,
+      List<Map<String, dynamic>> payments) async {
     if (_databaseService == null) {
       debugPrint('OfflineProvider: Database not initialized');
       return null;
     }
 
     try {
-      final saleId = await _databaseService!.createLocalSale(sale, items, payments);
+      final saleId =
+          await _databaseService!.createLocalSale(sale, items, payments);
       debugPrint('💾 Sale saved offline with local ID: $saleId');
       await _updateSyncCounts();
       notifyListeners();
@@ -908,22 +1052,30 @@ class OfflineProvider extends ChangeNotifier {
   /// online path builds in new_receiving_screen.dart) to the local database
   /// for later sync. Inverse of SyncService._convertLocalReceivingToModel()
   /// -- column names here must keep matching what that method reads back.
-  Future<int?> createOfflineReceivingFromModel(Receiving receiving, int employeeId) async {
+  Future<int?> createOfflineReceivingFromModel(
+      Receiving receiving, int employeeId) async {
     if (_databaseService == null) {
       debugPrint('OfflineProvider: Database not initialized');
       return null;
     }
 
-    final total = receiving.items.fold<double>(0, (sum, i) => sum + (i.quantity * i.costPrice));
+    final total = receiving.items
+        .fold<double>(0, (sum, i) => sum + (i.quantity * i.costPrice));
 
     final receivingMap = <String, dynamic>{
       'supplier_id': receiving.supplierId,
       'employee_id': receiving.employeeId ?? employeeId,
       'receiving_time': DateTime.now().toIso8601String(),
       'payment_type': receiving.paymentType,
-      if (receiving.reference != null && receiving.reference!.isNotEmpty) 'reference': receiving.reference,
-      if (receiving.comment != null && receiving.comment!.isNotEmpty) 'comment': receiving.comment,
+      if (receiving.reference != null && receiving.reference!.isNotEmpty)
+        'reference': receiving.reference,
+      if (receiving.comment != null && receiving.comment!.isNotEmpty)
+        'comment': receiving.comment,
       'stock_location_id': receiving.stockLocation,
+      'mode': receiving.mode,
+      if (receiving.stockSource != null) 'stock_source': receiving.stockSource,
+      if (receiving.stockDestination != null)
+        'stock_destination': receiving.stockDestination,
       'total': total,
     };
 
@@ -939,7 +1091,8 @@ class OfflineProvider extends ChangeNotifier {
         .toList();
 
     try {
-      final localId = await _databaseService!.createLocalReceiving(receivingMap, itemMaps);
+      final localId =
+          await _databaseService!.createLocalReceiving(receivingMap, itemMaps);
       debugPrint('💾 Receiving saved offline with local ID: $localId');
 
       // Add the received quantity to the cached stock immediately -- the
@@ -948,9 +1101,11 @@ class OfflineProvider extends ChangeNotifier {
       // outage must see this one's effect, not the pre-receiving quantity.
       for (final item in receiving.items) {
         try {
-          await _databaseService!.updateItemQuantity(item.itemId, item.itemLocation, item.quantity);
+          await _databaseService!.updateItemQuantity(
+              item.itemId, item.itemLocation, item.quantity);
         } catch (e) {
-          debugPrint('OfflineProvider: Could not add local stock for item ${item.itemId} - $e');
+          debugPrint(
+              'OfflineProvider: Could not add local stock for item ${item.itemId} - $e');
         }
       }
 
@@ -968,7 +1123,8 @@ class OfflineProvider extends ChangeNotifier {
   /// Edits to an EXISTING (server-side) expense are not covered -- there is
   /// no local copy of that record to edit against, only ever a new one to
   /// queue for creation.
-  Future<int?> createOfflineExpenseFromModel(ExpenseFormData formData, int employeeId) async {
+  Future<int?> createOfflineExpenseFromModel(
+      ExpenseFormData formData, int employeeId) async {
     if (_databaseService == null) {
       debugPrint('OfflineProvider: Database not initialized');
       return null;
@@ -980,10 +1136,13 @@ class OfflineProvider extends ChangeNotifier {
       if (formData.description.isNotEmpty) 'description': formData.description,
       'date': formData.date,
       'employee_id': formData.employeeId ?? employeeId,
-      if (formData.categoryId != null) 'expense_category_id': formData.categoryId,
+      if (formData.categoryId != null)
+        'expense_category_id': formData.categoryId,
       'payment_type': formData.paymentType,
-      if (formData.stockLocationId != null) 'stock_location_id': formData.stockLocationId,
-      if (formData.supplierTaxCode != null && formData.supplierTaxCode!.isNotEmpty)
+      if (formData.stockLocationId != null)
+        'stock_location_id': formData.stockLocationId,
+      if (formData.supplierTaxCode != null &&
+          formData.supplierTaxCode!.isNotEmpty)
         'supplier_tax_code': formData.supplierTaxCode,
     };
 
@@ -1023,13 +1182,15 @@ class OfflineProvider extends ChangeNotifier {
     };
 
     try {
-      final localId = await _databaseService!.createLocalCashSubmission(submissionMap);
+      final localId =
+          await _databaseService!.createLocalCashSubmission(submissionMap);
       debugPrint('💾 Cash submission saved offline with local ID: $localId');
       await _updateSyncCounts();
       notifyListeners();
       return localId;
     } catch (e) {
-      debugPrint('OfflineProvider: Error creating offline cash submission - $e');
+      debugPrint(
+          'OfflineProvider: Error creating offline cash submission - $e');
       return null;
     }
   }
@@ -1038,7 +1199,8 @@ class OfflineProvider extends ChangeNotifier {
   /// path builds in new_banking_screen.dart) offline. Edits to an EXISTING
   /// (server-side) deposit are not covered -- same reasoning as expenses/
   /// cash submissions: only ever a new one to queue for creation.
-  Future<int?> createOfflineBankingFromModel(BankingCreate banking, int employeeId) async {
+  Future<int?> createOfflineBankingFromModel(
+      BankingCreate banking, int employeeId) async {
     if (_databaseService == null) {
       debugPrint('OfflineProvider: Database not initialized');
       return null;
@@ -1050,7 +1212,8 @@ class OfflineProvider extends ChangeNotifier {
       'bank_name': banking.bankName,
       'depositor': banking.depositor,
       'supervisor_id': banking.supervisorId,
-      if (banking.stockLocationId != null) 'stock_location_id': banking.stockLocationId,
+      if (banking.stockLocationId != null)
+        'stock_location_id': banking.stockLocationId,
       if (banking.picFile != null) 'pic_file': banking.picFile,
       'employee_id': employeeId,
     };

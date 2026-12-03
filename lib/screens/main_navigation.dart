@@ -383,11 +383,24 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       if (mounted) {
         final authProvider = context.read<AuthProvider>();
         await authProvider.checkTokenValidity();
+        if (!mounted) return;
+
+        if (!authProvider.isAuthenticated) {
+          // The token was cleared elsewhere (e.g. a 401 from any API call) --
+          // checkTokenValidity() only flips the flag, nothing else was
+          // watching it, so without this the user was stranded on this same
+          // screen with zero permissions ("No access to any screens") rather
+          // than being bounced back to the login screen.
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+            (route) => false,
+          );
+          return;
+        }
+
         // Re-pull permissions on the same cadence so a revoked grant takes
         // effect within ~30s even if the app stays in the foreground.
-        if (mounted && authProvider.isAuthenticated) {
-          await context.read<PermissionProvider>().fetchPermissions();
-        }
+        await context.read<PermissionProvider>().fetchPermissions();
       }
     }
   }

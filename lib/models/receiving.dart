@@ -179,9 +179,8 @@ class ReceivingDetails {
 
   factory ReceivingDetails.fromJson(Map<String, dynamic> json) {
     var itemsJson = json['items'] as List? ?? [];
-    List<ReceivingDetailItem> itemsList = itemsJson
-        .map((item) => ReceivingDetailItem.fromJson(item))
-        .toList();
+    List<ReceivingDetailItem> itemsList =
+        itemsJson.map((item) => ReceivingDetailItem.fromJson(item)).toList();
 
     return ReceivingDetails(
       receivingId: json['receiving_id'] ?? 0,
@@ -200,32 +199,41 @@ class ReceivingDetails {
 
 // Receiving to create (sent to API)
 class Receiving {
-  final int supplierId;
+  final int? supplierId; // null for requisition, and optionally for return
   final int? employeeId;
   final String? comment;
   final String? reference;
   final String paymentType;
   final int stockLocation;
   final List<ReceivingItem> items;
+  final String mode; // 'receive' | 'return' | 'requisition'
+  final int? stockSource;
+  final int? stockDestination; // requisition only
 
   Receiving({
-    required this.supplierId,
+    this.supplierId,
     this.employeeId,
     this.comment,
     this.reference,
     this.paymentType = 'Cash',
     this.stockLocation = 1,
     required this.items,
+    this.mode = 'receive',
+    this.stockSource,
+    this.stockDestination,
   });
 
   Map<String, dynamic> toJson() {
     return {
-      'supplier_id': supplierId,
+      if (supplierId != null) 'supplier_id': supplierId,
       if (employeeId != null) 'employee_id': employeeId,
       if (comment != null && comment!.isNotEmpty) 'comment': comment,
       if (reference != null && reference!.isNotEmpty) 'reference': reference,
       'payment_type': paymentType,
       'stock_location': stockLocation,
+      'mode': mode,
+      if (stockSource != null) 'stock_source': stockSource,
+      if (stockDestination != null) 'stock_destination': stockDestination,
       'items': items.map((item) => item.toJson()).toList(),
     };
   }
@@ -301,10 +309,12 @@ class MainStoreSale {
 
   /// Get all items for receiving cart
   List<Map<String, dynamic>> getItemsForReceiving() {
-    return items.map((item) => {
-      'item_id': item.itemId,
-      'quantity': item.quantity,
-    }).toList();
+    return items
+        .map((item) => {
+              'item_id': item.itemId,
+              'quantity': item.quantity,
+            })
+        .toList();
   }
 }
 
@@ -381,7 +391,8 @@ class MainStoreData {
       date: json['date'] ?? '',
       sales: salesJson.map((s) => MainStoreSale.fromJson(s)).toList(),
       summary: MainStoreSummary.fromJson(json['summary'] ?? {}),
-      stockLocations: locationsJson.map((l) => MainStoreLocation.fromJson(l)).toList(),
+      stockLocations:
+          locationsJson.map((l) => MainStoreLocation.fromJson(l)).toList(),
     );
   }
 

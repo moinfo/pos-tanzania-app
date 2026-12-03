@@ -20,6 +20,12 @@ class ReceivingProvider with ChangeNotifier {
   // Stock location (will be set from LocationProvider)
   int? _stockLocation;
 
+  // Receiving mode: 'receive' (default), 'return', or 'requisition'.
+  // Requisition moves the same items from _stockLocation (the source) to
+  // _stockDestination instead of bringing new stock in from a supplier.
+  String _mode = 'receive';
+  int? _stockDestination;
+
   // Getters
   List<ReceivingItem> get cartItems => _cartItems;
   Supplier? get selectedSupplier => _selectedSupplier;
@@ -27,6 +33,8 @@ class ReceivingProvider with ChangeNotifier {
   String? get reference => _reference;
   String? get comment => _comment;
   int? get stockLocation => _stockLocation;
+  String get mode => _mode;
+  int? get stockDestination => _stockDestination;
 
   // Cart metrics
   int get itemCount => _cartItems.length;
@@ -60,7 +68,8 @@ class ReceivingProvider with ChangeNotifier {
     } else {
       // Get stock for selected location
       double locationStock = 0;
-      if (item.quantityByLocation != null && item.quantityByLocation!.containsKey(_stockLocation)) {
+      if (item.quantityByLocation != null &&
+          item.quantityByLocation!.containsKey(_stockLocation)) {
         locationStock = item.quantityByLocation![_stockLocation!] ?? 0;
       }
 
@@ -135,6 +144,8 @@ class ReceivingProvider with ChangeNotifier {
     _selectedSupplier = null;
     _reference = null;
     _comment = null;
+    _mode = 'receive';
+    _stockDestination = null;
     notifyListeners();
   }
 
@@ -143,6 +154,21 @@ class ReceivingProvider with ChangeNotifier {
     clearCart();
     _stockLocation = null;
     _paymentType = 'Cash';
+  }
+
+  // Set receiving mode ('receive', 'return', or 'requisition')
+  void setMode(String mode) {
+    _mode = mode;
+    if (mode != 'requisition') {
+      _stockDestination = null;
+    }
+    notifyListeners();
+  }
+
+  // Set the destination stock location for a requisition
+  void setStockDestination(int? locationId) {
+    _stockDestination = locationId;
+    notifyListeners();
   }
 
   // Set supplier
@@ -175,20 +201,55 @@ class ReceivingProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  // Create receiving from cart
+  // Create receiving from cart. The cart itself always holds one entry per
+  // item at face-value quantity, regardless of mode -- 'how many units to
+  // move'. Only here, at the boundary to the wire format, does a return
+  // negate that quantity and a requisition split it into two linked lines
+  // (-qty at the source, +qty at the destination), mirroring how the web's
+  // requisition_complete() only doubles the cart at save time.
   Receiving createReceiving({int? employeeId}) {
     if (_stockLocation == null) {
       throw Exception('Stock location must be set before creating receiving');
     }
 
+    List<ReceivingItem> itemsToSend;
+    if (_mode == 'requisition') {
+      if (_stockDestination == null) {
+        throw Exception(
+            'Destination stock location must be set for a requisition');
+      }
+      itemsToSend = [];
+      for (final item in _cartItems) {
+        itemsToSend.add(item.copyWith(
+          line: itemsToSend.length + 1,
+          quantity: -item.quantity,
+          itemLocation: _stockLocation!,
+        ));
+        itemsToSend.add(item.copyWith(
+          line: itemsToSend.length + 1,
+          quantity: item.quantity,
+          itemLocation: _stockDestination!,
+        ));
+      }
+    } else if (_mode == 'return') {
+      itemsToSend = _cartItems
+          .map((item) => item.copyWith(quantity: -item.quantity))
+          .toList();
+    } else {
+      itemsToSend = _cartItems;
+    }
+
     return Receiving(
-      supplierId: _selectedSupplier!.supplierId,
+      supplierId: _selectedSupplier?.supplierId,
       employeeId: employeeId,
       comment: _comment,
       reference: _reference,
       paymentType: _paymentType,
       stockLocation: _stockLocation!,
-      items: _cartItems,
+      items: itemsToSend,
+      mode: _mode,
+      stockSource: _mode == 'requisition' ? _stockLocation : null,
+      stockDestination: _mode == 'requisition' ? _stockDestination : null,
     );
   }
 
@@ -239,12 +300,21 @@ class ReceivingProvider with ChangeNotifier {
       return 'Cart is empty. Add items to continue.';
     }
 
-    if (_selectedSupplier == null) {
+    if (_mode == 'receive' && _selectedSupplier == null) {
       return 'Please select a supplier.';
     }
 
     if (_stockLocation == null) {
       return 'Stock location is not set. Please go back and try again.';
+    }
+
+    if (_mode == 'requisition') {
+      if (_stockDestination == null) {
+        return 'Please select a destination stock location.';
+      }
+      if (_stockDestination == _stockLocation) {
+        return 'Destination must be a different stock location from the source.';
+      }
     }
 
     // Check for items with zero or negative quantity

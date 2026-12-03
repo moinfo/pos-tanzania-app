@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/offline_provider.dart';
 import '../services/api_service.dart';
@@ -33,7 +34,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
 
   Future<void> _checkOfflineMode() async {
     final client = await ApiService.getCurrentClient();
-    debugPrint('OfflineIndicator: Client=${client.displayName}, hasOfflineMode=${client.features.hasOfflineMode}');
+    debugPrint(
+        'OfflineIndicator: Client=${client.displayName}, hasOfflineMode=${client.features.hasOfflineMode}');
     if (mounted) {
       setState(() {
         _isOfflineModeEnabled = client.features.hasOfflineMode;
@@ -57,7 +59,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
         final isSyncing = offline.isSyncing;
 
         return GestureDetector(
-          onTap: widget.onTap ?? () => _showSyncDialog(context, offline, connectivity),
+          onTap: widget.onTap ??
+              () => _showSyncDialog(context, offline, connectivity),
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: widget.compact ? 8 : 12,
@@ -88,7 +91,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
                 if (!widget.compact) ...[
                   const SizedBox(width: 6),
                   Text(
-                    _getStatusText(isOnline, isSyncing, pendingCount, failedCount),
+                    _getStatusText(
+                        isOnline, isSyncing, pendingCount, failedCount),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: widget.compact ? 11 : 12,
@@ -99,7 +103,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
                 if (widget.showSyncCount && pendingCount > 0 && !isSyncing) ...[
                   const SizedBox(width: 4),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(10),
@@ -135,7 +140,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
     return Icons.cloud_off_outlined;
   }
 
-  String _getStatusText(bool isOnline, bool isSyncing, int pendingCount, int failedCount) {
+  String _getStatusText(
+      bool isOnline, bool isSyncing, int pendingCount, int failedCount) {
     if (isSyncing) return 'Syncing...';
     if (failedCount > 0) return 'Sync Failed';
     if (!isOnline) return 'Offline';
@@ -143,7 +149,8 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
     return 'Online';
   }
 
-  void _showSyncDialog(BuildContext context, OfflineProvider offline, ConnectivityProvider connectivity) {
+  void _showSyncDialog(BuildContext context, OfflineProvider offline,
+      ConnectivityProvider connectivity) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -224,173 +231,202 @@ class SyncStatusSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
+    // Consumer2, not the constructor's captured offlineProvider/
+    // connectivityProvider directly: this sheet is built once by
+    // showModalBottomSheet and otherwise never rebuilds, so a sync
+    // completing (or Sync Now finishing) while it's open left Pending/
+    // Failed/Last Sync frozen at whatever they were at open time even
+    // though the tap underneath it worked. Naming the builder params the
+    // same as the constructor fields shadows them on purpose, so the
+    // existing body below reads the live values without further changes.
+    return Consumer2<OfflineProvider, ConnectivityProvider>(
+      builder: (context, offlineProvider, connectivityProvider, _) {
+        return Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                connectivityProvider.isOnline
-                    ? Icons.cloud_done
-                    : Icons.cloud_off,
-                color: connectivityProvider.isOnline ? Colors.green : Colors.grey,
-                size: 28,
+              // Header
+              Row(
+                children: [
+                  Icon(
+                    connectivityProvider.isOnline
+                        ? Icons.cloud_done
+                        : Icons.cloud_off,
+                    color: connectivityProvider.isOnline
+                        ? Colors.green
+                        : Colors.grey,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          connectivityProvider.isOnline
+                              ? 'Connected'
+                              : 'Offline Mode',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Connection: ${connectivityProvider.connectionTypeString}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+              const Divider(height: 24),
+
+              // Sync Status
+              _buildStatusRow(
+                icon: Icons.hourglass_empty,
+                label: 'Pending Sync',
+                value: '${offlineProvider.pendingSyncCount} items',
+                color: offlineProvider.pendingSyncCount > 0
+                    ? Colors.orange
+                    : Colors.green,
+                onTap: offlineProvider.pendingSyncCount > 0
+                    ? () => _showBreakdown(context, offlineProvider,
+                        failedOnly: false)
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              _buildStatusRow(
+                icon: Icons.error_outline,
+                label: 'Failed Sync',
+                value: '${offlineProvider.failedSyncCount} items',
+                color: offlineProvider.failedSyncCount > 0
+                    ? Colors.red
+                    : Colors.green,
+                onTap: offlineProvider.failedSyncCount > 0
+                    ? () => _showBreakdown(context, offlineProvider,
+                        failedOnly: true)
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              _buildStatusRow(
+                icon: Icons.access_time,
+                label: 'Last Sync',
+                value: offlineProvider.lastSyncTime != null
+                    ? _formatTime(offlineProvider.lastSyncTime!)
+                    : 'Never',
+                color: Colors.grey.shade700,
+              ),
+
+              const SizedBox(height: 20),
+
+              // Sync button
+              if (connectivityProvider.isOnline) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: offlineProvider.isSyncing
+                        ? null
+                        : () async {
+                            await offlineProvider.triggerSync();
+                          },
+                    icon: offlineProvider.isSyncing
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.sync),
+                    label: Text(
+                        offlineProvider.isSyncing ? 'Syncing...' : 'Sync Now'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+                if (offlineProvider.failedSyncCount > 0) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: offlineProvider.isSyncing
+                          ? null
+                          : () async {
+                              await offlineProvider.retryFailedSync();
+                            },
+                      icon: const Icon(Icons.replay),
+                      label: const Text('Retry Failed Items'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
+                ],
+              ] else ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline, color: Colors.grey.shade600),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Connect to the internet to sync your data',
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              // Master data sync progress
+              if (offlineProvider.isSyncingMasterData) ...[
+                const SizedBox(height: 16),
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      connectivityProvider.isOnline ? 'Connected' : 'Offline Mode',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Connection: ${connectivityProvider.connectionTypeString}',
+                      offlineProvider.masterDataSyncStatus ?? 'Syncing...',
                       style: TextStyle(
                         fontSize: 13,
                         color: Colors.grey.shade600,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: offlineProvider.masterDataSyncProgress,
+                      backgroundColor: Colors.grey.shade200,
+                    ),
                   ],
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          const Divider(height: 24),
-
-          // Sync Status
-          _buildStatusRow(
-            icon: Icons.hourglass_empty,
-            label: 'Pending Sync',
-            value: '${offlineProvider.pendingSyncCount} items',
-            color: offlineProvider.pendingSyncCount > 0 ? Colors.orange : Colors.green,
-          ),
-          const SizedBox(height: 12),
-          _buildStatusRow(
-            icon: Icons.error_outline,
-            label: 'Failed Sync',
-            value: '${offlineProvider.failedSyncCount} items',
-            color: offlineProvider.failedSyncCount > 0 ? Colors.red : Colors.green,
-          ),
-          const SizedBox(height: 12),
-          _buildStatusRow(
-            icon: Icons.access_time,
-            label: 'Last Sync',
-            value: offlineProvider.lastSyncTime != null
-                ? _formatTime(offlineProvider.lastSyncTime!)
-                : 'Never',
-            color: Colors.grey.shade700,
-          ),
-
-          const SizedBox(height: 20),
-
-          // Sync button
-          if (connectivityProvider.isOnline) ...[
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: offlineProvider.isSyncing
-                    ? null
-                    : () async {
-                        await offlineProvider.triggerSync();
-                      },
-                icon: offlineProvider.isSyncing
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.sync),
-                label: Text(offlineProvider.isSyncing ? 'Syncing...' : 'Sync Now'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-            if (offlineProvider.failedSyncCount > 0) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: offlineProvider.isSyncing
-                      ? null
-                      : () async {
-                          await offlineProvider.retryFailedSync();
-                        },
-                  icon: const Icon(Icons.replay),
-                  label: const Text('Retry Failed Items'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                ),
-              ),
-            ],
-          ] else ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, color: Colors.grey.shade600),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Connect to the internet to sync your data',
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Master data sync progress
-          if (offlineProvider.isSyncingMasterData) ...[
-            const SizedBox(height: 16),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  offlineProvider.masterDataSyncStatus ?? 'Syncing...',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(
-                  value: offlineProvider.masterDataSyncProgress,
-                  backgroundColor: Colors.grey.shade200,
-                ),
               ],
-            ),
-          ],
 
-          const SizedBox(height: 16),
-        ],
-      ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -399,8 +435,9 @@ class SyncStatusSheet extends StatelessWidget {
     required String label,
     required String value,
     required Color color,
+    VoidCallback? onTap,
   }) {
-    return Row(
+    final row = Row(
       children: [
         Icon(icon, size: 20, color: color),
         const SizedBox(width: 12),
@@ -420,7 +457,180 @@ class SyncStatusSheet extends StatelessWidget {
             color: color,
           ),
         ),
+        if (onTap != null) ...[
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade400),
+        ],
       ],
+    );
+
+    if (onTap == null) return row;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: row,
+      ),
+    );
+  }
+
+  /// What exactly is in that pending/failed count, broken down by entity
+  /// type ("2 sales, 1 banking") rather than a bare number -- asked for
+  /// directly: tapping the row should say what those items actually are.
+  void _showBreakdown(BuildContext context, OfflineProvider offlineProvider,
+      {required bool failedOnly}) async {
+    final breakdown =
+        await offlineProvider.getPendingSyncBreakdown(failedOnly: failedOnly);
+    if (!context.mounted) return;
+
+    const labels = {
+      'sale': 'Sales',
+      'expense': 'Expenses',
+      'receiving': 'Receivings',
+      'cash_submission': 'Cash Submissions',
+      'banking': 'Banking',
+      'customer_deposit': 'Customer Deposits',
+      'one_time_discount_usage': 'Discount Usage',
+    };
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(failedOnly ? 'Failed Sync Items' : 'Pending Sync Items'),
+        content: breakdown.isEmpty
+            ? const Text('Nothing here.')
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: breakdown.entries
+                    .map((e) => InkWell(
+                          onTap: e.key == 'sale'
+                              ? () {
+                                  Navigator.pop(context);
+                                  _showPendingSalesItems(
+                                      context, offlineProvider);
+                                }
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(labels[e.key] ?? e.key),
+                                Row(
+                                  children: [
+                                    Text('${e.value}',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold)),
+                                    if (e.key == 'sale') ...[
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.chevron_right,
+                                          size: 18,
+                                          color: Colors.grey.shade400),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ))
+                    .toList(),
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Drill-down from the breakdown dialog's "Sales" row: what was actually
+  /// sold in each still-pending sale (item, quantity, amount), read straight
+  /// from the local tables since none of this has a server ID yet.
+  void _showPendingSalesItems(
+      BuildContext context, OfflineProvider offlineProvider) async {
+    final sales = await offlineProvider.getUnsyncedSales();
+    if (!context.mounted) return;
+
+    final currencyFormat = NumberFormat('#,##0');
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pending Sales'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: sales.isEmpty
+              ? const Text('Nothing pending.')
+              : FutureBuilder<List<List<Map<String, dynamic>>>>(
+                  future: Future.wait(
+                    sales.map((s) =>
+                        offlineProvider.getPendingSaleItems(s['id'] as int)),
+                  ),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    final itemsBySale = snapshot.data!;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < sales.length; i++) ...[
+                          if (i > 0) const Divider(height: 20),
+                          Text(
+                            '${currencyFormat.format((sales[i]['total'] as num?) ?? 0)} TSh',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          ...itemsBySale[i].map((item) {
+                            final qty = (item['quantity_purchased'] as num?)
+                                    ?.toDouble() ??
+                                0;
+                            final unitPrice =
+                                (item['item_unit_price'] as num?)?.toDouble() ??
+                                    0;
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                      child: Text(
+                                          item['item_name'] as String? ??
+                                              'Item')),
+                                  Text(
+                                      'x${qty.toStringAsFixed(qty == qty.roundToDouble() ? 0 : 1)}'),
+                                  const SizedBox(width: 12),
+                                  SizedBox(
+                                    width: 90,
+                                    child: Text(
+                                      '${currencyFormat.format(qty * unitPrice)} TSh',
+                                      textAlign: TextAlign.end,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -470,7 +680,9 @@ class SyncBadge extends StatelessWidget {
               Icon(
                 offline.isSyncing
                     ? Icons.sync
-                    : (offline.failedSyncCount > 0 ? Icons.error : Icons.cloud_upload),
+                    : (offline.failedSyncCount > 0
+                        ? Icons.error
+                        : Icons.cloud_upload),
                 size: 14,
                 color: Colors.white,
               ),

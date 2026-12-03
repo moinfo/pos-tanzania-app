@@ -28,6 +28,10 @@ class CashSubmitScreen extends StatefulWidget {
 class _CashSubmitScreenState extends State<CashSubmitScreen> {
   final ApiService _apiService = ApiService();
   List<CashSubmitListItem> _submissions = [];
+  // Submissions saved offline and not yet synced -- otherwise the list goes
+  // back to "No cash submissions found" right after the "saved offline"
+  // toast, which looks like the entry was lost rather than just pending.
+  List<Map<String, dynamic>> _pendingSubmissions = [];
   bool _isLoading = false;
 
   // Date range state - default to last 7 days
@@ -55,8 +59,10 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
     if (clientId == 'come_and_save') {
       print('📍 Initializing location provider for Come & Save');
       final locationProvider = context.read<LocationProvider>();
-      await locationProvider.initialize(moduleId: 'sales'); // Use sales permissions
-      print('📍 Location provider initialized. Locations: ${locationProvider.allowedLocations.length}');
+      await locationProvider.initialize(
+          moduleId: 'sales'); // Use sales permissions
+      print(
+          '📍 Location provider initialized. Locations: ${locationProvider.allowedLocations.length}');
     } else {
       print('📍 Skipping location initialization for SADA');
     }
@@ -80,14 +86,22 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
       selectedLocationId = locationProvider.selectedLocation?.locationId;
     }
 
+    final offlineProvider = context.read<OfflineProvider>();
+    final pending = offlineProvider.isInitialized
+        ? await offlineProvider.getUnsyncedCashSubmissions(
+            locationId: selectedLocationId)
+        : <Map<String, dynamic>>[];
+
     final result = await _apiService.getCashSubmissions(
       startDate: startDateStr,
       endDate: endDateStr,
-      locationId: selectedLocationId, // null for SADA, specific location for Come & Save
+      locationId:
+          selectedLocationId, // null for SADA, specific location for Come & Save
       limit: 100,
     );
 
     setState(() {
+      _pendingSubmissions = pending;
       if (result.isSuccess && result.data != null) {
         _submissions = result.data!;
         // API already filters by location, just sort by date (newest first)
@@ -97,7 +111,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(result.message ?? 'Failed to load cash submissions'),
+              content:
+                  Text(result.message ?? 'Failed to load cash submissions'),
               backgroundColor: AppColors.error,
             ),
           );
@@ -105,6 +120,72 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
       }
       _isLoading = false;
     });
+  }
+
+  List<Widget> _buildPendingSubmissionCards(bool isDark) {
+    if (_pendingSubmissions.isEmpty) return [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8, left: 4),
+        child: Text(
+          'PENDING SYNC (${_pendingSubmissions.length})',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Colors.orange.shade800,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+      ..._pendingSubmissions.map((row) {
+        final isFailed = row['sync_status'] == 2;
+        final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color:
+                (isFailed ? Colors.red : Colors.orange).withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: (isFailed ? Colors.red : Colors.orange)
+                    .withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isFailed ? Icons.error_outline : Icons.hourglass_empty,
+                color: isFailed ? Colors.red : Colors.orange.shade800,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      row['reference'] as String? ?? 'Cash submission',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      isFailed
+                          ? 'Failed to sync -- will retry'
+                          : 'Saved offline -- not yet sent',
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                Formatters.formatCurrency(amount),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        );
+      }),
+      const SizedBox(height: 12),
+    ];
   }
 
   Future<void> _selectDateRange() async {
@@ -165,7 +246,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Submission'),
-        content: const Text('Are you sure you want to delete this cash submission?'),
+        content:
+            const Text('Are you sure you want to delete this cash submission?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -206,8 +288,10 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
 
   Widget _buildSubmissionCard(CashSubmitListItem submission, bool isDark) {
     final permissionProvider = context.read<PermissionProvider>();
-    final hasEditPermission = permissionProvider.hasPermission(PermissionIds.cashSubmitEdit);
-    final hasDeletePermission = permissionProvider.hasPermission(PermissionIds.cashSubmitDelete);
+    final hasEditPermission =
+        permissionProvider.hasPermission(PermissionIds.cashSubmitEdit);
+    final hasDeletePermission =
+        permissionProvider.hasPermission(PermissionIds.cashSubmitDelete);
     final isPositive = submission.amount >= 0;
     final amountColor = isPositive ? AppColors.success : AppColors.error;
 
@@ -261,14 +345,18 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                             Icon(
                               Icons.calendar_today,
                               size: 14,
-                              color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                              color: isDark
+                                  ? AppColors.darkTextLight
+                                  : AppColors.textLight,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               Formatters.formatDate(submission.date),
                               style: TextStyle(
                                 fontSize: 13,
-                                color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                                color: isDark
+                                    ? AppColors.darkTextLight
+                                    : AppColors.textLight,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -277,7 +365,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                         const SizedBox(height: 8),
                         // Amount in badge
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
                             color: amountColor.withOpacity(0.1),
                             borderRadius: BorderRadius.circular(8),
@@ -308,7 +397,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: IconButton(
-                            icon: const Icon(Icons.edit, color: AppColors.primary, size: 20),
+                            icon: const Icon(Icons.edit,
+                                color: AppColors.primary, size: 20),
                             onPressed: () => _showEditDialog(submission),
                             padding: const EdgeInsets.all(8),
                             constraints: const BoxConstraints(),
@@ -324,7 +414,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: IconButton(
-                            icon: const Icon(Icons.delete, color: AppColors.error, size: 20),
+                            icon: const Icon(Icons.delete,
+                                color: AppColors.error, size: 20),
                             onPressed: () => _deleteSubmission(submission.id),
                             padding: const EdgeInsets.all(8),
                             constraints: const BoxConstraints(),
@@ -351,14 +442,18 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                       Icon(
                         Icons.person,
                         size: 16,
-                        color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                        color: isDark
+                            ? AppColors.darkTextLight
+                            : AppColors.textLight,
                       ),
                       const SizedBox(width: 6),
                       Text(
                         'Supervisor: ${submission.supervisorName}',
                         style: TextStyle(
                           fontSize: 13,
-                          color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                          color: isDark
+                              ? AppColors.darkTextLight
+                              : AppColors.textLight,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -384,7 +479,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
     // Debug: Check client and locations
     final currentClient = ApiService.currentClient;
     final clientId = currentClient?.id ?? 'unknown';
-    print('💼 Cash Submit - Client: $clientId, Locations: ${locations.length}, Selected: ${selectedLocation?.locationName}');
+    print(
+        '💼 Cash Submit - Client: $clientId, Locations: ${locations.length}, Selected: ${selectedLocation?.locationName}');
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
@@ -394,7 +490,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
         foregroundColor: Colors.white,
         actions: [
           // Location selector (Come & Save only)
-          if (ApiService.currentClient?.id == 'come_and_save' && locations.isNotEmpty)
+          if (ApiService.currentClient?.id == 'come_and_save' &&
+              locations.isNotEmpty)
             PopupMenuButton<int>(
               icon: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -411,7 +508,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
               color: isDark ? AppColors.darkCard : Colors.white,
               offset: const Offset(0, 50),
               onSelected: (locationId) {
-                final location = locations.firstWhere((loc) => loc.locationId == locationId);
+                final location =
+                    locations.firstWhere((loc) => loc.locationId == locationId);
                 locationProvider.selectLocation(location);
                 _loadSubmissions();
               },
@@ -424,7 +522,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                         Icon(
                           Icons.location_on,
                           size: 18,
-                          color: selectedLocation?.locationId == location.locationId
+                          color: selectedLocation?.locationId ==
+                                  location.locationId
                               ? AppColors.primary
                               : (isDark ? Colors.white70 : AppColors.textLight),
                         ),
@@ -432,10 +531,12 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                         Text(
                           location.locationName,
                           style: TextStyle(
-                            color: selectedLocation?.locationId == location.locationId
+                            color: selectedLocation?.locationId ==
+                                    location.locationId
                                 ? AppColors.primary
                                 : (isDark ? Colors.white : AppColors.text),
-                            fontWeight: selectedLocation?.locationId == location.locationId
+                            fontWeight: selectedLocation?.locationId ==
+                                    location.locationId
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
@@ -498,26 +599,28 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
               ),
               child: _isLoading
                   ? _buildSkeletonList(isDark)
-                  : _submissions.isEmpty
+                  : _submissions.isEmpty && _pendingSubmissions.isEmpty
                       ? Center(
                           child: Text(
                             'No cash submissions found for this date range',
                             style: TextStyle(
-                              color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                              color: isDark
+                                  ? AppColors.darkTextLight
+                                  : AppColors.textLight,
                             ),
                           ),
                         )
                       : RefreshIndicator(
                           onRefresh: _loadSubmissions,
-                          child: ListView.builder(
+                          child: ListView(
                             padding: const EdgeInsets.all(16),
-                            itemCount: _submissions.length,
-                          itemBuilder: (context, index) {
-                            final submission = _submissions[index];
-                            return _buildSubmissionCard(submission, isDark);
-                          },
+                            children: [
+                              ..._buildPendingSubmissionCards(isDark),
+                              ..._submissions
+                                  .map((s) => _buildSubmissionCard(s, isDark)),
+                            ],
+                          ),
                         ),
-                      ),
             ),
           ),
         ],
@@ -553,7 +656,8 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
             children: [
               Row(
                 children: [
-                  SkeletonLoader(width: 48, height: 48, borderRadius: 12, isDark: isDark),
+                  SkeletonLoader(
+                      width: 48, height: 48, borderRadius: 12, isDark: isDark),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -570,7 +674,11 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
                     children: [
                       SkeletonLoader(width: 80, height: 16, isDark: isDark),
                       const SizedBox(height: 4),
-                      SkeletonLoader(width: 60, height: 20, borderRadius: 4, isDark: isDark),
+                      SkeletonLoader(
+                          width: 60,
+                          height: 20,
+                          borderRadius: 4,
+                          isDark: isDark),
                     ],
                   ),
                 ],
@@ -661,7 +769,8 @@ class _CreateCashSubmissionDialogState
     final amount = double.tryParse(_amountController.text.trim()) ?? 0.0;
 
     final locationProvider = context.read<LocationProvider>();
-    final selectedLocationId = locationProvider.selectedLocation?.locationId ?? 1;
+    final selectedLocationId =
+        locationProvider.selectedLocation?.locationId ?? 1;
 
     final isOffline = !context.read<ConnectivityProvider>().isOnline &&
         context.read<OfflineProvider>().canQueueOffline;
@@ -675,7 +784,8 @@ class _CreateCashSubmissionDialogState
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Editing a cash submission needs an internet connection. Connect and try again.'),
+              content: Text(
+                  'Editing a cash submission needs an internet connection. Connect and try again.'),
               backgroundColor: AppColors.warning,
             ),
           );
@@ -683,8 +793,11 @@ class _CreateCashSubmissionDialogState
         return;
       }
 
-      final employeeId = int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
-      final localId = await context.read<OfflineProvider>().createOfflineCashSubmissionFromModel(
+      final employeeId =
+          int.tryParse(context.read<AuthProvider>().user?.id ?? '') ?? 0;
+      final localId = await context
+          .read<OfflineProvider>()
+          .createOfflineCashSubmissionFromModel(
             amount: amount,
             date: Formatters.formatDateForApi(_selectedDate),
             supervisorId: int.parse(_selectedSupervisor!.id),
@@ -700,7 +813,8 @@ class _CreateCashSubmissionDialogState
         widget.onCreated();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Cash submission saved offline. It will be sent automatically once you\'re back online.'),
+            content: const Text(
+                'Cash submission saved offline. It will be sent automatically once you\'re back online.'),
             backgroundColor: Colors.orange.shade800,
             duration: const Duration(seconds: 5),
           ),
@@ -786,7 +900,8 @@ class _CreateCashSubmissionDialogState
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.location_on, color: AppColors.primary, size: 20),
+                      const Icon(Icons.location_on,
+                          color: AppColors.primary, size: 20),
                       const SizedBox(width: 8),
                       Text(
                         'Location: ${selectedLocation.locationName}',
@@ -808,7 +923,8 @@ class _CreateCashSubmissionDialogState
                   labelStyle: TextStyle(color: isDark ? Colors.white70 : null),
                   border: const OutlineInputBorder(),
                   prefixText: 'TZS ',
-                  prefixStyle: TextStyle(color: isDark ? Colors.white : AppColors.text),
+                  prefixStyle:
+                      TextStyle(color: isDark ? Colors.white : AppColors.text),
                   enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(
                       color: isDark ? Colors.white24 : Colors.grey.shade300,
@@ -825,17 +941,20 @@ class _CreateCashSubmissionDialogState
               const SizedBox(height: 16),
               Consumer<PermissionProvider>(
                 builder: (context, permissionProvider, child) {
-                  final hasDatePermission = permissionProvider.hasPermission(PermissionIds.cashSubmitDate);
+                  final hasDatePermission = permissionProvider
+                      .hasPermission(PermissionIds.cashSubmitDate);
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       ListTile(
-                        tileColor: isDark ? AppColors.darkSurface : Colors.grey[50],
+                        tileColor:
+                            isDark ? AppColors.darkSurface : Colors.grey[50],
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                           side: BorderSide(
-                            color: isDark ? Colors.white24 : Colors.grey.shade300,
+                            color:
+                                isDark ? Colors.white24 : Colors.grey.shade300,
                           ),
                         ),
                         title: Text(
@@ -846,7 +965,8 @@ class _CreateCashSubmissionDialogState
                           ),
                         ),
                         subtitle: Text(
-                          Formatters.formatDate(Formatters.formatDateForApi(_selectedDate)),
+                          Formatters.formatDate(
+                              Formatters.formatDateForApi(_selectedDate)),
                           style: TextStyle(
                             fontSize: 16,
                             color: isDark ? Colors.white : AppColors.text,
@@ -856,27 +976,32 @@ class _CreateCashSubmissionDialogState
                           hasDatePermission ? Icons.calendar_today : Icons.lock,
                           color: hasDatePermission
                               ? (isDark ? Colors.white70 : null)
-                              : (isDark ? Colors.orange[300] : AppColors.warning),
+                              : (isDark
+                                  ? Colors.orange[300]
+                                  : AppColors.warning),
                         ),
                         enabled: hasDatePermission,
-                        onTap: hasDatePermission ? () async {
-                          final date = await showDatePicker(
-                            context: context,
-                            initialDate: _selectedDate,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime.now(),
-                          );
-                          if (date != null) {
-                            setState(() => _selectedDate = date);
-                          }
-                        } : () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('You do not have permission to change the date'),
-                              backgroundColor: AppColors.warning,
-                            ),
-                          );
-                        },
+                        onTap: hasDatePermission
+                            ? () async {
+                                final date = await showDatePicker(
+                                  context: context,
+                                  initialDate: _selectedDate,
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime.now(),
+                                );
+                                if (date != null) {
+                                  setState(() => _selectedDate = date);
+                                }
+                              }
+                            : () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        'You do not have permission to change the date'),
+                                    backgroundColor: AppColors.warning,
+                                  ),
+                                );
+                              },
                       ),
                       if (!hasDatePermission)
                         Padding(
@@ -885,7 +1010,9 @@ class _CreateCashSubmissionDialogState
                             'You do not have permission to change the date',
                             style: TextStyle(
                               fontSize: 12,
-                              color: isDark ? Colors.orange[300] : AppColors.warning,
+                              color: isDark
+                                  ? Colors.orange[300]
+                                  : AppColors.warning,
                             ),
                           ),
                         ),
@@ -907,10 +1034,12 @@ class _CreateCashSubmissionDialogState
                 DropdownButtonFormField<Supervisor>(
                   value: _selectedSupervisor,
                   dropdownColor: isDark ? AppColors.darkCard : Colors.white,
-                  style: TextStyle(color: isDark ? Colors.white : AppColors.text),
+                  style:
+                      TextStyle(color: isDark ? Colors.white : AppColors.text),
                   decoration: InputDecoration(
                     labelText: 'Supervisor',
-                    labelStyle: TextStyle(color: isDark ? Colors.white70 : null),
+                    labelStyle:
+                        TextStyle(color: isDark ? Colors.white70 : null),
                     border: const OutlineInputBorder(),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(
@@ -927,7 +1056,8 @@ class _CreateCashSubmissionDialogState
                   onChanged: (value) {
                     setState(() => _selectedSupervisor = value);
                   },
-                  validator: (v) => v == null ? 'Please select supervisor' : null,
+                  validator: (v) =>
+                      v == null ? 'Please select supervisor' : null,
                 ),
             ],
           ),
