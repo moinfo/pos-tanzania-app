@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/production_report.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/location_provider.dart';
 import '../../utils/constants.dart';
 
 /// Menu of the production reports. Each entry opens the same generic viewer --
@@ -13,20 +14,32 @@ class ProductionReportsScreen extends StatelessWidget {
   const ProductionReportsScreen({super.key});
 
   static const List<_ReportEntry> _reports = [
-    _ReportEntry('batches', 'Production Batches',
-        'Expected vs actual output, efficiency and cost per unit', Icons.inventory_2_outlined),
+    _ReportEntry(
+        'batches',
+        'Production Batches',
+        'Expected vs actual output, efficiency and cost per unit',
+        Icons.inventory_2_outlined),
     _ReportEntry('products', 'Production by Product',
         'Totals grouped by the item produced', Icons.category_outlined),
     _ReportEntry('operators', 'Efficiency by Operator',
         'Which operators hit the expected yield', Icons.people_outline),
-    _ReportEntry('variance', 'Standard vs Actual Cost',
-        'Where entered expenses differ from the costing rates', Icons.compare_arrows),
-    _ReportEntry('expenses', 'Expense Reconciliation',
-        'Every shilling: linked to batches, overhead, or unaccounted', Icons.receipt_long_outlined),
+    _ReportEntry(
+        'variance',
+        'Standard vs Actual Cost',
+        'Where entered expenses differ from the costing rates',
+        Icons.compare_arrows),
+    _ReportEntry(
+        'expenses',
+        'Expense Reconciliation',
+        'Every shilling: linked to batches, overhead, or unaccounted',
+        Icons.receipt_long_outlined),
     _ReportEntry('lots', 'Sand Lot History',
         'Cost per bag and yield of each lot', Icons.layers_outlined),
-    _ReportEntry('material_journey', 'Material Journey',
-        'Purchased vs sold vs used, against actual stock', Icons.route_outlined),
+    _ReportEntry(
+        'material_journey',
+        'Material Journey',
+        'Purchased vs sold vs used, against actual stock',
+        Icons.route_outlined),
   ];
 
   @override
@@ -34,7 +47,8 @@ class ProductionReportsScreen extends StatelessWidget {
     final isDark = context.watch<ThemeProvider>().isDarkMode;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
+      backgroundColor:
+          isDark ? AppColors.darkBackground : AppColors.lightBackground,
       appBar: AppBar(
         title: const Text('Production Reports'),
         backgroundColor: AppColors.primary,
@@ -49,7 +63,8 @@ class ProductionReportsScreen extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 10),
             color: isDark ? AppColors.darkCard : Colors.white,
             elevation: 1,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             child: ListTile(
               leading: Container(
                 padding: const EdgeInsets.all(9),
@@ -62,11 +77,13 @@ class ProductionReportsScreen extends StatelessWidget {
               title: Text(r.title,
                   style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: isDark ? AppColors.darkText : AppColors.lightText)),
+                      color:
+                          isDark ? AppColors.darkText : AppColors.lightText)),
               subtitle: Text(r.subtitle,
                   style: TextStyle(
                       fontSize: 12.5,
-                      color: isDark ? AppColors.darkTextLight : Colors.grey[600])),
+                      color:
+                          isDark ? AppColors.darkTextLight : Colors.grey[600])),
               trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () => Navigator.push(
                 context,
@@ -106,10 +123,12 @@ class ProductionReportViewScreen extends StatefulWidget {
   });
 
   @override
-  State<ProductionReportViewScreen> createState() => _ProductionReportViewScreenState();
+  State<ProductionReportViewScreen> createState() =>
+      _ProductionReportViewScreenState();
 }
 
-class _ProductionReportViewScreenState extends State<ProductionReportViewScreen> {
+class _ProductionReportViewScreenState
+    extends State<ProductionReportViewScreen> {
   final ApiService _apiService = ApiService();
   final _number = NumberFormat('#,##0.##');
   final _dateApi = DateFormat('yyyy-MM-dd');
@@ -133,6 +152,19 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
       start: now.subtract(const Duration(days: 29)),
       end: now,
     );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
+  }
+
+  /// Same idiom as the Home dashboard and the generic report viewer: reports
+  /// don't have their own location permission, so this reuses 'sales'
+  /// (web's date_input() dropdown is also Stock_location->get_allowed_locations
+  /// ('sales') for every summary_* report, production included). Self-hides
+  /// for single-location tenants via hasMultipleLocations.
+  Future<void> _initializeLocation() async {
+    if (!mounted) return;
+    await context.read<LocationProvider>().initialize(moduleId: 'sales');
+    if (!mounted) return;
 
     if (_needsMaterial) {
       _loadMaterials();
@@ -169,11 +201,20 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
       _errorMessage = null;
     });
 
+    // material_journey's model (Production_material_journey) has no
+    // location dimension on the backend yet, unlike the other six
+    // Summary_production_* reports -- don't pass a location for it so the
+    // UI doesn't imply a filter that would silently do nothing.
+    final locationId = _needsMaterial
+        ? null
+        : context.read<LocationProvider>().selectedLocation?.locationId;
+
     final response = await _apiService.getProductionReport(
       widget.reportKey,
       startDate: _dateApi.format(_range.start),
       endDate: _dateApi.format(_range.end),
       itemId: _needsMaterial ? _materialId : null,
+      locationId: locationId,
     );
 
     if (!mounted) return;
@@ -206,7 +247,8 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
     final value = row[column.field];
     if (value == null || value.toString().isEmpty) return '—';
     if (column.isNumeric) {
-      final parsed = value is num ? value.toDouble() : double.tryParse(value.toString());
+      final parsed =
+          value is num ? value.toDouble() : double.tryParse(value.toString());
       if (parsed != null) return _number.format(parsed);
     }
     return value.toString();
@@ -220,7 +262,8 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
 
   String _summaryValue(dynamic value) {
     if (value == null) return '—';
-    final parsed = value is num ? value.toDouble() : double.tryParse(value.toString());
+    final parsed =
+        value is num ? value.toDouble() : double.tryParse(value.toString());
     return parsed != null ? _number.format(parsed) : value.toString();
   }
 
@@ -229,7 +272,8 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
     final isDark = context.watch<ThemeProvider>().isDarkMode;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
+      backgroundColor:
+          isDark ? AppColors.darkBackground : AppColors.lightBackground,
       appBar: AppBar(
         title: Text(widget.title),
         backgroundColor: AppColors.primary,
@@ -251,11 +295,42 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
   }
 
   Widget _buildControls(bool isDark) {
+    final locationProvider = context.watch<LocationProvider>();
+
     return Container(
       color: isDark ? AppColors.darkSurface : Colors.white,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         children: [
+          // Not shown for material_journey: see _load()'s comment -- its
+          // backend model doesn't filter by location yet, so a visible
+          // selector there would silently do nothing.
+          if (!_needsMaterial && locationProvider.hasMultipleLocations) ...[
+            DropdownButtonFormField<int>(
+              initialValue: locationProvider.selectedLocation?.locationId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Stock location',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: locationProvider.allowedLocations
+                  .map((loc) => DropdownMenuItem(
+                        value: loc.locationId,
+                        child: Text(loc.locationName,
+                            overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (value) async {
+                if (value == null) return;
+                final newLocation = locationProvider.allowedLocations
+                    .firstWhere((loc) => loc.locationId == value);
+                await locationProvider.selectLocation(newLocation);
+                _load();
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
           InkWell(
             onTap: _pickRange,
             borderRadius: BorderRadius.circular(8),
@@ -263,24 +338,30 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 border: Border.all(
-                    color: isDark ? AppColors.darkDivider : AppColors.lightDivider),
+                    color: isDark
+                        ? AppColors.darkDivider
+                        : AppColors.lightDivider),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.date_range, size: 18, color: AppColors.primary),
+                  const Icon(Icons.date_range,
+                      size: 18, color: AppColors.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '${_dateLabel.format(_range.start)}  -  ${_dateLabel.format(_range.end)}',
                       style: TextStyle(
                           fontSize: 13.5,
-                          color: isDark ? AppColors.darkText : AppColors.lightText),
+                          color: isDark
+                              ? AppColors.darkText
+                              : AppColors.lightText),
                     ),
                   ),
                   Icon(Icons.expand_more,
                       size: 18,
-                      color: isDark ? AppColors.darkTextLight : Colors.grey[600]),
+                      color:
+                          isDark ? AppColors.darkTextLight : Colors.grey[600]),
                 ],
               ),
             ),
@@ -327,7 +408,8 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
               Text(_errorMessage!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      color: isDark ? AppColors.darkTextLight : Colors.grey[600])),
+                      color:
+                          isDark ? AppColors.darkTextLight : Colors.grey[600])),
               const SizedBox(height: 14),
               ElevatedButton(onPressed: _load, child: const Text('Retry')),
             ],
@@ -356,11 +438,14 @@ class _ProductionReportViewScreenState extends State<ProductionReportViewScreen>
             child: Column(
               children: [
                 Icon(Icons.bar_chart,
-                    size: 48, color: isDark ? Colors.grey[700] : Colors.grey[300]),
+                    size: 48,
+                    color: isDark ? Colors.grey[700] : Colors.grey[300]),
                 const SizedBox(height: 10),
                 Text('No rows in this period',
                     style: TextStyle(
-                        color: isDark ? AppColors.darkTextLight : Colors.grey[500])),
+                        color: isDark
+                            ? AppColors.darkTextLight
+                            : Colors.grey[500])),
               ],
             ),
           )

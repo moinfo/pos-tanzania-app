@@ -1926,7 +1926,8 @@ class ApiService {
       return _handleResponse<List<ContractPaymentEntry>>(
         response,
         (data) => ((data['payments'] as List<dynamic>?) ?? [])
-            .map((e) => ContractPaymentEntry.fromJson(e as Map<String, dynamic>))
+            .map(
+                (e) => ContractPaymentEntry.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -1982,7 +1983,8 @@ class ApiService {
       return _handleResponse<List<ContractServiceEntry>>(
         response,
         (data) => ((data['services'] as List<dynamic>?) ?? [])
-            .map((e) => ContractServiceEntry.fromJson(e as Map<String, dynamic>))
+            .map(
+                (e) => ContractServiceEntry.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -2062,7 +2064,8 @@ class ApiService {
       return _handleResponse<List<ContractPaymentRequest>>(
         response,
         (data) => ((data['requests'] as List<dynamic>?) ?? [])
-            .map((e) => ContractPaymentRequest.fromJson(e as Map<String, dynamic>))
+            .map((e) =>
+                ContractPaymentRequest.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -2113,7 +2116,8 @@ class ApiService {
       return _handleResponse<List<ContractInspectionDue>>(
         response,
         (data) => ((data['inspections'] as List<dynamic>?) ?? [])
-            .map((e) => ContractInspectionDue.fromJson(e as Map<String, dynamic>))
+            .map((e) =>
+                ContractInspectionDue.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -2131,7 +2135,8 @@ class ApiService {
       return _handleResponse<List<ContractInspectionRecord>>(
         response,
         (data) => ((data['history'] as List<dynamic>?) ?? [])
-            .map((e) => ContractInspectionRecord.fromJson(e as Map<String, dynamic>))
+            .map((e) =>
+                ContractInspectionRecord.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -5961,7 +5966,8 @@ class ApiService {
   /// Money position dashboard -- float+cash position today vs yesterday,
   /// plus the day's flows (deposited/withdrawn/expenses/Lipa Namba fees).
   /// Mirrors the web Dashboard tab (views/transactions/transaction.php).
-  Future<ApiResponse<WakalaDashboard>> getWakalaDashboard({String? date}) async {
+  Future<ApiResponse<WakalaDashboard>> getWakalaDashboard(
+      {String? date}) async {
     try {
       final queryParams = <String, String>{};
       if (date != null) queryParams['date'] = date;
@@ -6478,8 +6484,8 @@ class ApiService {
 
       return _handleResponse<LipaNambaTransactionsResponse>(
         response,
-        (data) =>
-            LipaNambaTransactionsResponse.fromJson(data as Map<String, dynamic>),
+        (data) => LipaNambaTransactionsResponse.fromJson(
+            data as Map<String, dynamic>),
       );
     } catch (e) {
       return ApiResponse.error(message: 'Connection error: $e');
@@ -8596,7 +8602,8 @@ class ApiService {
   /// Mark one linked account's notification read without switching to it.
   /// The server re-verifies the link itself, so personId cannot be used to
   /// reach an unrelated account.
-  Future<ApiResponse<int>> markLinkedNotificationRead(int id, int personId) async {
+  Future<ApiResponse<int>> markLinkedNotificationRead(
+      int id, int personId) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrlSync/notifications/linked_read/$id'),
@@ -8931,8 +8938,7 @@ class ApiService {
       return _handleResponse<List<DebtPaymentApproval>>(
         response,
         (data) => ((data['payments'] as List?) ?? [])
-            .map((r) =>
-                DebtPaymentApproval.fromJson(r as Map<String, dynamic>))
+            .map((r) => DebtPaymentApproval.fromJson(r as Map<String, dynamic>))
             .toList(),
       );
     } catch (e) {
@@ -9009,7 +9015,8 @@ class ApiService {
 
   /// Receivings waiting for approval. The response already carries every
   /// line item -- no separate per-row detail call.
-  Future<ApiResponse<List<ReceivingApproval>>> getPendingReceivingApprovals() async {
+  Future<ApiResponse<List<ReceivingApproval>>>
+      getPendingReceivingApprovals() async {
     try {
       final response = await http.get(
         Uri.parse('$baseUrlSync/receiving_approvals'),
@@ -9370,6 +9377,7 @@ class ApiService {
     required String startDate,
     required String endDate,
     int? itemId,
+    int? locationId,
   }) async {
     try {
       final uri = Uri.parse('$baseUrlSync/production/reports/$report').replace(
@@ -9377,6 +9385,9 @@ class ApiService {
           'start_date': startDate,
           'end_date': endDate,
           if (itemId != null) 'item_id': itemId.toString(),
+          // Omit when null (single-location tenant, or "All locations"
+          // selected) -- the API defaults to 'all' itself in that case.
+          if (locationId != null) 'location_id': locationId.toString(),
         },
       );
       final response = await http.get(uri, headers: await _getHeaders());
@@ -9812,7 +9823,8 @@ class ApiService {
     }
   }
 
-  Future<ApiResponse<LodgeDashboard>> getLodgeDashboard({int? locationId}) async {
+  Future<ApiResponse<LodgeDashboard>> getLodgeDashboard(
+      {int? locationId}) async {
     try {
       final uri = Uri.parse('$baseUrlSync/lodge/dashboard').replace(
         queryParameters: {
@@ -10157,7 +10169,8 @@ class ApiService {
     }
   }
 
-  Future<ApiResponse<List<LodgeMaintenance>>> getLodgeRoomMaintenance(int roomId) async {
+  Future<ApiResponse<List<LodgeMaintenance>>> getLodgeRoomMaintenance(
+      int roomId) async {
     try {
       final response = await http.get(
         Uri.parse('$baseUrlSync/lodge/rooms/$roomId/maintenance'),
@@ -10324,7 +10337,8 @@ class ApiService {
     }
   }
 
-  Future<ApiResponse<List<LodgeBooking>>> getLodgeGuestHistory(String guestKey) async {
+  Future<ApiResponse<List<LodgeBooking>>> getLodgeGuestHistory(
+      String guestKey) async {
     try {
       final uri = Uri.parse('$baseUrlSync/lodge/guests/history')
           .replace(queryParameters: {'key': guestKey});
@@ -10391,7 +10405,8 @@ class ApiService {
           'description': description,
           if (date != null) 'date': date,
           if (paymentType != null) 'payment_type': paymentType,
-          if (expenseCategoryId != null) 'expense_category_id': expenseCategoryId,
+          if (expenseCategoryId != null)
+            'expense_category_id': expenseCategoryId,
           if (roomId != null) 'room_id': roomId,
           if (locationId != null) 'location_id': locationId,
         }),
@@ -10689,7 +10704,8 @@ class ApiService {
     }
   }
 
-  Future<ApiResponse<List<LodgeMessageLogEntry>>> getLodgeMessagesLog({int limit = 50}) async {
+  Future<ApiResponse<List<LodgeMessageLogEntry>>> getLodgeMessagesLog(
+      {int limit = 50}) async {
     try {
       final uri = Uri.parse('$baseUrlSync/lodge/messages/log')
           .replace(queryParameters: {'limit': limit.toString()});
@@ -10697,7 +10713,8 @@ class ApiService {
       return _handleResponse<List<LodgeMessageLogEntry>>(
         response,
         (data) => (data['messages'] as List<dynamic>? ?? [])
-            .map((m) => LodgeMessageLogEntry.fromJson(Map<String, dynamic>.from(m)))
+            .map((m) =>
+                LodgeMessageLogEntry.fromJson(Map<String, dynamic>.from(m)))
             .toList(),
       );
     } catch (e) {
@@ -10719,26 +10736,30 @@ int _toLodgeInt(dynamic v) {
 /// Falls back to flat for safety, but the nested case is the real one.
 LodgeBooking _unwrapLodgeBooking(Map<String, dynamic> data) {
   final inner = data['booking'];
-  return LodgeBooking.fromJson(inner is Map ? Map<String, dynamic>.from(inner) : data);
+  return LodgeBooking.fromJson(
+      inner is Map ? Map<String, dynamic>.from(inner) : data);
 }
 
 /// Same wrapper pattern as [_unwrapLodgeBooking], for room_save/room_status
 /// (`{"room": {...}}`).
 LodgeRoom _unwrapLodgeRoom(Map<String, dynamic> data) {
   final inner = data['room'];
-  return LodgeRoom.fromJson(inner is Map ? Map<String, dynamic>.from(inner) : data);
+  return LodgeRoom.fromJson(
+      inner is Map ? Map<String, dynamic>.from(inner) : data);
 }
 
 /// Same wrapper pattern as [_unwrapLodgeBooking], for payment_update
 /// (`{"payment": {...}}`).
 LodgePayment _unwrapLodgePayment(Map<String, dynamic> data) {
   final inner = data['payment'];
-  return LodgePayment.fromJson(inner is Map ? Map<String, dynamic>.from(inner) : data);
+  return LodgePayment.fromJson(
+      inner is Map ? Map<String, dynamic>.from(inner) : data);
 }
 
 /// Same wrapper pattern as [_unwrapLodgeBooking], for messages/link and
 /// messages/register (`{"status": {...}}`).
 LodgeMessagesStatus _unwrapLodgeMessagesStatus(Map<String, dynamic> data) {
   final inner = data['status'];
-  return LodgeMessagesStatus.fromJson(inner is Map ? Map<String, dynamic>.from(inner) : data);
+  return LodgeMessagesStatus.fromJson(
+      inner is Map ? Map<String, dynamic>.from(inner) : data);
 }
