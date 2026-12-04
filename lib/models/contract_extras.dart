@@ -33,6 +33,16 @@ class ContractPaymentEntry {
       receiptUrl: json['receipt_url'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'contract_id': contractId,
+        'contract_name': contractName,
+        'amount': amount,
+        'date': date,
+        'description': description,
+        'receipt_url': receiptUrl,
+      };
 }
 
 class ContractServiceEntry {
@@ -62,6 +72,15 @@ class ContractServiceEntry {
       description: json['description'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'contract_id': contractId,
+        'contract_name': contractName,
+        'amount': amount,
+        'date': date,
+        'description': description,
+      };
 }
 
 /// A customer-submitted payment claim (amount + receipt photo) awaiting
@@ -106,6 +125,19 @@ class ContractPaymentRequest {
       createdAt: json['created_at'] as String? ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'contract_id': contractId,
+        'contract_name': contractName,
+        'contract_description': contractDescription,
+        'contract_phone': contractPhone,
+        'amount': amount,
+        'date': date,
+        'receipt_url': receiptUrl,
+        'status': status,
+        'created_at': createdAt,
+      };
 }
 
 /// One row of the Inspections report -- every active contract with an
@@ -140,6 +172,16 @@ class ContractInspectionDue {
       inspectionOverdue: json['inspection_overdue'] as bool? ?? false,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'contract_id': contractId,
+        'name': name,
+        'contract_description': contractDescription,
+        'phone': phone,
+        'asset_plate_number': assetPlateNumber,
+        'inspection_due_date': inspectionDueDate,
+        'inspection_overdue': inspectionOverdue,
+      };
 }
 
 /// One past inspection, from a single contract's history.
@@ -164,6 +206,13 @@ class ContractInspectionRecord {
       recordedByName: json['recorded_by_name'] as String? ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'inspected_at': inspectedAt,
+        'notes': notes,
+        'recorded_by_name': recordedByName,
+      };
 }
 
 /// One row of the "Sent" message log (SMS/WhatsApp actually attempted).
@@ -209,6 +258,20 @@ class ContractMessageLogEntry {
       createdAt: json['created_at'] as String? ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'contract_id': contractId,
+        'contract_name': contractName,
+        'recipient_role': recipientRole,
+        'message_type': messageType,
+        'message_type_label': messageTypeLabel,
+        'channel': channel,
+        'phone': phone,
+        'message': message,
+        'status': status,
+        'created_at': createdAt,
+      };
 }
 
 /// One row of the live-computed "Upcoming" preview -- what would go out
@@ -245,6 +308,16 @@ class ContractUpcomingMessage {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'contract_id': contractId,
+        'contract_name': contractName,
+        'type': type,
+        'label': label,
+        'message': message,
+        'severity': severity,
+        'notes': notes,
+      };
 }
 
 class ContractMessagesReport {
@@ -263,4 +336,9 @@ class ContractMessagesReport {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'sent': sent.map((e) => e.toJson()).toList(),
+        'upcoming': upcoming.map((e) => e.toJson()).toList(),
+      };
 }

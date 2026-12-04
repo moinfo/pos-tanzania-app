@@ -44,6 +44,16 @@ class CashMovement {
 
   bool get isDeposit => type == 'deposit';
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'amount': amount,
+        'date': date,
+        'comment': comment,
+        'supervisor_id': supervisorId,
+        'created_at': createdAt,
+      };
+
   static int _toInt(dynamic v, {int fallback = 0}) {
     if (v is int) return v;
     return int.tryParse(v?.toString() ?? '') ?? fallback;
@@ -77,4 +87,9 @@ class CashMovementListResponse {
 
   double get totalAmount =>
       movements.fold(0.0, (sum, m) => sum + m.amount);
+
+  Map<String, dynamic> toJson() => {
+        'movements': movements.map((m) => m.toJson()).toList(),
+        'total': total,
+      };
 }

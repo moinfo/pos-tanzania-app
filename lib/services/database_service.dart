@@ -9,7 +9,7 @@ class DatabaseService {
   static Database? _database;
 
   // Database version - increment when schema changes
-  static const int _databaseVersion = 5;
+  static const int _databaseVersion = 8;
 
   // Private constructor for singleton
   DatabaseService._();
@@ -867,6 +867,83 @@ class DatabaseService {
     batch.execute(
         'CREATE INDEX idx_receivings_history_time ON receivings_history_cache(receiving_time)');
 
+    // Supervisor Credits cache for offline browsing
+    batch.execute('''
+      CREATE TABLE supervisor_credits_cache (
+        supervisor_id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        phone TEXT,
+        credit REAL DEFAULT 0,
+        debit REAL DEFAULT 0,
+        balance REAL DEFAULT 0,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+
+    // Expenses History cache for offline browsing
+    batch.execute('''
+      CREATE TABLE expenses_history_cache (
+        expense_id INTEGER PRIMARY KEY,
+        date TEXT NOT NULL,
+        amount REAL DEFAULT 0,
+        tax_amount REAL DEFAULT 0,
+        payment_type TEXT,
+        description TEXT,
+        category_id INTEGER,
+        category_name TEXT,
+        supervisor_id INTEGER,
+        supervisor_name TEXT,
+        stock_location_id INTEGER,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+    batch.execute(
+        'CREATE INDEX idx_expenses_history_date ON expenses_history_cache(date)');
+
+    // NFC Cards cache for offline browsing
+    batch.execute('''
+      CREATE TABLE nfc_cards_cache (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER,
+        card_uid TEXT,
+        card_type TEXT,
+        is_active INTEGER DEFAULT 1,
+        customer_name TEXT,
+        customer_phone TEXT,
+        company_name TEXT,
+        balance REAL DEFAULT 0,
+        total_deposited REAL DEFAULT 0,
+        total_spent REAL DEFAULT 0,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+
+    // Supervisor->Customers drill-down cache for offline browsing
+    batch.execute('''
+      CREATE TABLE supervisor_customer_credits_cache (
+        supervisor_id INTEGER NOT NULL,
+        customer_id INTEGER NOT NULL,
+        first_name TEXT,
+        last_name TEXT,
+        phone TEXT,
+        credit REAL DEFAULT 0,
+        debit REAL DEFAULT 0,
+        balance REAL DEFAULT 0,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (supervisor_id, customer_id)
+      )
+    ''');
+
+    // Generic read-only snapshot cache for Approvals queues and parametric
+    // Reports/BI screens -- see the oldVersion < 8 migration block for why.
+    batch.execute('''
+      CREATE TABLE snapshot_cache (
+        cache_key TEXT PRIMARY KEY,
+        response_json TEXT NOT NULL,
+        cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+
     // =====================================================
     // APP CONFIGURATION
     // =====================================================
@@ -1056,6 +1133,97 @@ class DatabaseService {
         FROM receivings_old
       ''');
       await db.execute('DROP TABLE receivings_old');
+    }
+
+    if (oldVersion < 6) {
+      // Read-only cache for offline Supervisor Credits browsing, same
+      // pattern as sales_history_cache/receivings_history_cache above.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS supervisor_credits_cache (
+          supervisor_id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          phone TEXT,
+          credit REAL DEFAULT 0,
+          debit REAL DEFAULT 0,
+          balance REAL DEFAULT 0,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+    }
+
+    if (oldVersion < 7) {
+      // Read-only caches for offline Expenses History, NFC Cards, and
+      // Supervisor->Customers drill-down browsing.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS expenses_history_cache (
+          expense_id INTEGER PRIMARY KEY,
+          date TEXT NOT NULL,
+          amount REAL DEFAULT 0,
+          tax_amount REAL DEFAULT 0,
+          payment_type TEXT,
+          description TEXT,
+          category_id INTEGER,
+          category_name TEXT,
+          supervisor_id INTEGER,
+          supervisor_name TEXT,
+          stock_location_id INTEGER,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_expenses_history_date ON expenses_history_cache(date)');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS nfc_cards_cache (
+          id INTEGER PRIMARY KEY,
+          customer_id INTEGER,
+          card_uid TEXT,
+          card_type TEXT,
+          is_active INTEGER DEFAULT 1,
+          customer_name TEXT,
+          customer_phone TEXT,
+          company_name TEXT,
+          balance REAL DEFAULT 0,
+          total_deposited REAL DEFAULT 0,
+          total_spent REAL DEFAULT 0,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS supervisor_customer_credits_cache (
+          supervisor_id INTEGER NOT NULL,
+          customer_id INTEGER NOT NULL,
+          first_name TEXT,
+          last_name TEXT,
+          phone TEXT,
+          credit REAL DEFAULT 0,
+          debit REAL DEFAULT 0,
+          balance REAL DEFAULT 0,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (supervisor_id, customer_id)
+        )
+      ''');
+    }
+
+    if (oldVersion < 8) {
+      // Generic read-only snapshot cache, one row per named queue/report.
+      // Approvals queues (credit sales/debt payments/receivings/items/
+      // transfers) and parametric Reports/BI screens don't fit a single
+      // typed relational shape each (nested line items, dynamic filters,
+      // wrapper {requests, total} responses) -- instead of a bespoke table
+      // per screen, the raw successful response is cached as JSON text
+      // under a key the screen itself picks (e.g. 'credit_sale_approvals',
+      // or a report type + params hash like 'report_sales_2026-01-01_2026-01-31').
+      // Written on every successful online fetch (not a periodic sync), so
+      // it's always exactly "the last thing this screen actually showed".
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS snapshot_cache (
+          cache_key TEXT PRIMARY KEY,
+          response_json TEXT NOT NULL,
+          cached_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      ''');
     }
   }
 
@@ -2069,6 +2237,224 @@ class DatabaseService {
       limit: limit,
       offset: offset,
     );
+  }
+
+  /// Replace the supervisor-credits cache wholesale -- this is the complete
+  /// list every time (not an incremental page), so stale rows for a
+  /// supervisor removed server-side need clearing, not just upserting.
+  Future<void> replaceSupervisorCredits(
+      List<Map<String, dynamic>> supervisors) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    await _database!.transaction((txn) async {
+      await txn.delete('supervisor_credits_cache');
+      final batch = txn.batch();
+      final now = DateTime.now().toIso8601String();
+      for (final row in supervisors) {
+        batch.insert(
+          'supervisor_credits_cache',
+          {
+            'supervisor_id': row['supervisor_id'],
+            'name': row['name'],
+            'phone': row['phone'],
+            'credit': row['credit'] ?? 0,
+            'debit': row['debit'] ?? 0,
+            'balance': row['balance'] ?? 0,
+            'cached_at': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedSupervisorCredits() async {
+    if (_database == null) throw Exception('Database not initialized');
+    return _database!.query('supervisor_credits_cache', orderBy: 'name ASC');
+  }
+
+  /// Upsert a page of expense rows, keyed by the server's own expense_id --
+  /// same incremental-pull shape as upsertSalesHistory()/upsertReceivingsHistory().
+  Future<void> upsertExpensesHistory(List<Map<String, dynamic>> rows) async {
+    if (_database == null) throw Exception('Database not initialized');
+    if (rows.isEmpty) return;
+
+    final batch = _database!.batch();
+    final now = DateTime.now().toIso8601String();
+    for (final row in rows) {
+      batch.insert(
+        'expenses_history_cache',
+        {
+          'expense_id': row['expense_id'],
+          'date': row['date'],
+          'amount': row['amount'] ?? 0,
+          'tax_amount': row['tax_amount'] ?? 0,
+          'payment_type': row['payment_type'],
+          'description': row['description'],
+          'category_id': row['category_id'],
+          'category_name': row['category_name'],
+          'supervisor_id': row['supervisor_id'],
+          'supervisor_name': row['supervisor_name'],
+          'stock_location_id': row['stock_location_id'],
+          'cached_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Latest expense date already cached, or null when the cache is empty --
+  /// mirrors getLatestCachedSaleTime()'s role in the incremental pull.
+  Future<String?> getLatestCachedExpenseDate() async {
+    if (_database == null) throw Exception('Database not initialized');
+    final rows = await _database!
+        .rawQuery('SELECT MAX(date) AS t FROM expenses_history_cache');
+    return rows.first['t'] as String?;
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedExpensesHistory({
+    String? startDate,
+    String? endDate,
+    int? locationId,
+  }) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    final where = <String>[];
+    final whereArgs = <dynamic>[];
+    if (startDate != null) {
+      where.add('date >= ?');
+      whereArgs.add(startDate);
+    }
+    if (endDate != null) {
+      where.add('date <= ?');
+      whereArgs.add(endDate);
+    }
+    if (locationId != null) {
+      where.add('stock_location_id = ?');
+      whereArgs.add(locationId);
+    }
+
+    return _database!.query(
+      'expenses_history_cache',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+      orderBy: 'date DESC',
+    );
+  }
+
+  /// Replace the NFC cards cache wholesale -- same reasoning as
+  /// replaceSupervisorCredits(): this is the complete list every time.
+  Future<void> replaceNfcCards(List<Map<String, dynamic>> cards) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    await _database!.transaction((txn) async {
+      await txn.delete('nfc_cards_cache');
+      final batch = txn.batch();
+      final now = DateTime.now().toIso8601String();
+      for (final row in cards) {
+        // A card with no server id can't be keyed in the cache -- skip it
+        // rather than let every such row collide on an auto-assigned key.
+        if (row['id'] == null) continue;
+        batch.insert(
+          'nfc_cards_cache',
+          {
+            'id': row['id'],
+            'customer_id': row['customer_id'],
+            'card_uid': row['card_uid'],
+            'card_type': row['card_type'],
+            'is_active': row['is_active'] == true ? 1 : 0,
+            'customer_name': row['customer_name'],
+            'customer_phone': row['customer_phone'],
+            'company_name': row['company_name'],
+            'balance': row['balance'] ?? 0,
+            'total_deposited': row['total_deposited'] ?? 0,
+            'total_spent': row['total_spent'] ?? 0,
+            'cached_at': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedNfcCards() async {
+    if (_database == null) throw Exception('Database not initialized');
+    return _database!.query('nfc_cards_cache', orderBy: 'customer_name ASC');
+  }
+
+  /// Replace one supervisor's customer-credits rows -- scoped delete (not
+  /// a full-table wipe) since each supervisor's drill-down is cached
+  /// independently and visiting one shouldn't drop another's cache.
+  Future<void> replaceSupervisorCustomerCredits(
+      int supervisorId, List<Map<String, dynamic>> customers) async {
+    if (_database == null) throw Exception('Database not initialized');
+
+    await _database!.transaction((txn) async {
+      await txn.delete('supervisor_customer_credits_cache',
+          where: 'supervisor_id = ?', whereArgs: [supervisorId]);
+      final batch = txn.batch();
+      final now = DateTime.now().toIso8601String();
+      for (final row in customers) {
+        batch.insert(
+          'supervisor_customer_credits_cache',
+          {
+            'supervisor_id': supervisorId,
+            'customer_id': row['customer_id'],
+            'first_name': row['first_name'],
+            'last_name': row['last_name'],
+            'phone': row['phone'],
+            'credit': row['credit'] ?? 0,
+            'debit': row['debit'] ?? 0,
+            'balance': row['balance'] ?? 0,
+            'cached_at': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedSupervisorCustomerCredits(
+      int supervisorId) async {
+    if (_database == null) throw Exception('Database not initialized');
+    return _database!.query(
+      'supervisor_customer_credits_cache',
+      where: 'supervisor_id = ?',
+      whereArgs: [supervisorId],
+      orderBy: 'first_name ASC',
+    );
+  }
+
+  /// Save (or overwrite) a named read-only snapshot -- see snapshot_cache's
+  /// creation comment for what this is for (Approvals queues, Reports/BI).
+  Future<void> saveSnapshot(String cacheKey, String responseJson) async {
+    if (_database == null) throw Exception('Database not initialized');
+    await _database!.insert(
+      'snapshot_cache',
+      {
+        'cache_key': cacheKey,
+        'response_json': responseJson,
+        'cached_at': DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Raw JSON text last saved under this key, or null if nothing has been
+  /// cached for it yet.
+  Future<String?> getSnapshot(String cacheKey) async {
+    if (_database == null) throw Exception('Database not initialized');
+    final rows = await _database!.query(
+      'snapshot_cache',
+      where: 'cache_key = ?',
+      whereArgs: [cacheKey],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['response_json'] as String?;
   }
 
   /// Save expense categories

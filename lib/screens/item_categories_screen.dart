@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/permission_model.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
@@ -26,23 +30,69 @@ class _ItemCategoriesScreenState extends State<ItemCategoriesScreen> {
     _loadCategories();
   }
 
+  static const String _cacheKey = 'item_categories';
+
   Future<void> _loadCategories() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
-    final response = await _apiService.getItemCategories();
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
 
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess) {
-        _categories = response.data ?? [];
-      } else {
-        _error = response.message;
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'No internet connection. Connect to load categories.';
+        });
       }
-    });
+      return;
+    }
+
+    final response = await _apiService.getItemCategories();
+    if (!mounted) return;
+
+    if (response.isSuccess) {
+      final categories = response.data ?? [];
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode({'categories': categories})));
+      setState(() {
+        _isLoading = false;
+        _categories = categories;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Add/edit/
+  /// delete still need connectivity -- this only lets the list be viewed
+  /// offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final categories = (data['categories'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _categories = categories;
+        _error = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _showCategoryDialog({Map<String, dynamic>? category}) async {

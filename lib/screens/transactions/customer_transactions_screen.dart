@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,8 @@ import '../../services/api_service.dart';
 import '../../models/transaction.dart';
 import '../../models/customer.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
@@ -12,6 +16,26 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+/// Mirrors Deposit.fromJson()'s keys.
+Map<String, dynamic> _depositToJson(Deposit d) => {
+      'id': d.id,
+      'customer_id': d.customerId,
+      'customer_name': d.customerName,
+      'amount': d.amount,
+      'date': d.date,
+      'description': d.description,
+    };
+
+/// Mirrors Withdrawal.fromJson()'s keys.
+Map<String, dynamic> _withdrawalToJson(Withdrawal w) => {
+      'id': w.id,
+      'customer_id': w.customerId,
+      'customer_name': w.customerName,
+      'amount': w.amount,
+      'date': w.date,
+      'description': w.description,
+    };
 
 class CustomerTransactionsScreen extends StatefulWidget {
   final int? customerId;
@@ -189,30 +213,70 @@ class _CustomerTransactionsScreenState extends State<CustomerTransactionsScreen>
   }
 
   Future<void> _loadCustomers() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      // Boda boda customers are part of the general customers cache that
+      // the Customers screen keeps synced -- just filter for the flag here
+      // rather than keeping a second, narrower cache of the same table.
+      final rows = await offlineProvider.getOfflineCustomers(limit: 1000);
+      final customers = rows
+          .map(Customer.fromJson)
+          .where((c) => c.isBodaBoda)
+          .toList();
+      _applyCustomers(customers);
+      return;
+    }
+
     try {
       // Only load boda boda customers for Customer Transactions screen
       final response = await _apiService.getCustomers(limit: 1000, isBodaBoda: true);
       if (response.isSuccess && mounted) {
-        setState(() {
-          _customers = response.data ?? [];
-          if (widget.customerId != null) {
-            _selectedCustomer = _customers.firstWhere(
-              (c) => c.personId == widget.customerId,
-              orElse: () => _customers.first,
-            );
-          }
-        });
+        _applyCustomers(response.data ?? []);
       }
     } catch (e) {
       // Handle error silently
     }
   }
 
+  void _applyCustomers(List<Customer> customers) {
+    if (!mounted) return;
+    setState(() {
+      _customers = customers;
+      if (widget.customerId != null && customers.isNotEmpty) {
+        _selectedCustomer = customers.firstWhere(
+          (c) => c.personId == widget.customerId,
+          orElse: () => customers.first,
+        );
+      }
+    });
+  }
+
+  String get _cacheKey =>
+      'customer_transactions_${_selectedCustomer?.personId ?? 'all'}_'
+      '${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadTransactions() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load transactions.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
@@ -233,25 +297,63 @@ class _CustomerTransactionsScreenState extends State<CustomerTransactionsScreen>
       );
 
       if (depositsResponse.isSuccess && withdrawalsResponse.isSuccess && mounted) {
+        final deposits = depositsResponse.data ?? [];
+        final withdrawals = withdrawalsResponse.data ?? [];
+        unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey,
+          jsonEncode({
+            'deposits': deposits.map(_depositToJson).toList(),
+            'withdrawals': withdrawals.map(_withdrawalToJson).toList(),
+          }),
+        ));
         setState(() {
-          _deposits = depositsResponse.data ?? [];
-          _withdrawals = withdrawalsResponse.data ?? [];
+          _deposits = deposits;
+          _withdrawals = withdrawals;
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = depositsResponse.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = depositsResponse.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load transactions: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _deposits = (data['deposits'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(Deposit.fromJson)
+                .toList() ??
+            [];
+        _withdrawals = (data['withdrawals'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(Withdrawal.fromJson)
+                .toList() ??
+            [];
+        _isLoading = false;
+        _error = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _showAddTransactionDialog(bool isDeposit) async {

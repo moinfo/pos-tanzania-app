@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
@@ -32,11 +36,27 @@ class _LodgeStatementScreenState extends State<LodgeStatementScreen> {
     _load();
   }
 
+  String get _cacheKey => 'lodge_statement_${widget.bookingId}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the statement.';
+        });
+      }
+      return;
+    }
 
     final results = await Future.wait([
       _apiService.getLodgeStatement(widget.bookingId),
@@ -47,15 +67,39 @@ class _LodgeStatementScreenState extends State<LodgeStatementScreen> {
     final statementResponse = results[0];
     final metaResponse = results[1];
 
-    setState(() {
-      _isLoading = false;
-      if (statementResponse.isSuccess) {
-        _statement = statementResponse.data as LodgeStatement;
-      } else {
-        _errorMessage = statementResponse.message;
+    if (statementResponse.isSuccess && statementResponse.data != null) {
+      final statement = statementResponse.data as LodgeStatement;
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(statement.toJson())));
+      setState(() {
+        _isLoading = false;
+        _statement = statement;
+        if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = statementResponse.message;
+          if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta;
+        });
       }
-      if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta;
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _statement = LodgeStatement.fromJson(jsonDecode(cachedJson));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   @override

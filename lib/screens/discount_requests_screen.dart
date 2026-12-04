@@ -7,6 +7,8 @@ import '../models/discount_request.dart';
 import '../models/customer.dart';
 import '../models/item.dart';
 import '../models/permission_model.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
@@ -743,12 +745,40 @@ class _CreateDiscountRequestSheetState extends State<_CreateDiscountRequestSheet
     if (query.length < 2) return;
     setState(() => _searchingCustomers = true);
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineCustomers =
+          await offlineProvider.getOfflineCustomers(search: query, limit: 10);
+      if (mounted) {
+        setState(() {
+          _searchingCustomers = false;
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getCustomers(search: query, limit: 10);
+    if (response.isSuccess && response.data != null) {
+      if (mounted) {
+        setState(() {
+          _searchingCustomers = false;
+          _customers = response.data!;
+        });
+      }
+      return;
+    }
+
+    final offlineCustomers = offlineProvider.isInitialized
+        ? await offlineProvider.getOfflineCustomers(search: query, limit: 10)
+        : <Map<String, dynamic>>[];
     if (mounted) {
       setState(() {
         _searchingCustomers = false;
-        if (response.isSuccess && response.data != null) {
-          _customers = response.data!;
+        if (offlineCustomers.isNotEmpty) {
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
         }
       });
     }
@@ -758,13 +788,40 @@ class _CreateDiscountRequestSheetState extends State<_CreateDiscountRequestSheet
     if (query.length < 2) return;
     setState(() => _searchingItems = true);
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineItems = await offlineProvider.getOfflineItems(search: query, limit: 10);
+      if (mounted) {
+        setState(() {
+          _searchingItems = false;
+          _items = offlineItems.map((data) => Item.fromJson(data)).toList();
+        });
+      }
+      return;
+    }
+
     final locationId = 1; // Default location
     final response = await _apiService.getItems(search: query, limit: 10, locationId: locationId);
+    if (response.isSuccess && response.data != null) {
+      if (mounted) {
+        setState(() {
+          _searchingItems = false;
+          _items = response.data!;
+        });
+      }
+      return;
+    }
+
+    final offlineItems = offlineProvider.isInitialized
+        ? await offlineProvider.getOfflineItems(search: query, limit: 10)
+        : <Map<String, dynamic>>[];
     if (mounted) {
       setState(() {
         _searchingItems = false;
-        if (response.isSuccess && response.data != null) {
-          _items = response.data!;
+        if (offlineItems.isNotEmpty) {
+          _items = offlineItems.map((data) => Item.fromJson(data)).toList();
         }
       });
     }

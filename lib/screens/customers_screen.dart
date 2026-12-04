@@ -8,7 +8,9 @@ import '../models/supervisor.dart';
 import '../models/permission_model.dart';
 import '../models/stock_location.dart';
 import '../models/nfc_wallet.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
 import '../widgets/app_bottom_navigation.dart';
@@ -193,17 +195,47 @@ class _CustomersScreenState extends State<CustomersScreen> {
       locationId = locationProvider.selectedLocation?.locationId;
     }
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final search = _searchQuery.isEmpty ? null : _searchQuery;
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineCustomers =
+          await offlineProvider.getOfflineCustomers(search: search, limit: 100);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
+          _errorMessage = null;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getCustomers(
-      search: _searchQuery.isEmpty ? null : _searchQuery,
+      search: search,
       limit: 100,
       locationId: locationId,
     );
 
+    if (response.isSuccess) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _customers = response.data!;
+        });
+      }
+      return;
+    }
+
+    // API failed -- try the offline cache before surfacing an error.
+    final offlineCustomers =
+        await offlineProvider.getOfflineCustomers(search: search, limit: 100);
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess) {
-          _customers = response.data!;
+        if (offlineCustomers.isNotEmpty) {
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
         } else {
           _errorMessage = response.message;
         }

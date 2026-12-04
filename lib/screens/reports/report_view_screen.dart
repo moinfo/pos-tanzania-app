@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -7,10 +9,51 @@ import '../../services/api_service.dart';
 import '../../services/report_export_service.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/location_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
+
+/// Snapshot cache key for one (report type + date range + location)
+/// combination -- each distinct filter combo gets its own cached snapshot,
+/// so switching dates/location offline just shows "nothing cached for this
+/// yet" instead of a stale result for the wrong filter.
+String _reportCacheKey({
+  required String kind,
+  required String id,
+  String? startDate,
+  String? endDate,
+  int? locationId,
+}) =>
+    'report_${kind}_${id}_${startDate ?? 'all'}_${endDate ?? 'all'}_loc${locationId ?? 'all'}';
+
+Map<String, dynamic> _reportDataToJson(ReportData d) => {
+      'report_type': d.reportType,
+      'filters': d.filters,
+      'columns': d.columns
+          .map((c) => {'key': c.key, 'label': c.label, 'type': c.type})
+          .toList(),
+      'rows': d.rows,
+      'summary': d.totals,
+    };
+
+Map<String, dynamic> _graphicalReportDataToJson(GraphicalReportData d) => {
+      'report_type': d.reportType,
+      'chart_type': d.chartType,
+      'chart_data': {
+        'labels': d.chartData.labels,
+        'datasets': d.chartData.datasets
+            .map((ds) => {
+                  'label': ds.label,
+                  'data': ds.data,
+                  'color': ds.color,
+                })
+            .toList(),
+      },
+      'summary': d.summary,
+    };
 
 class ReportViewScreen extends StatefulWidget {
   final ReportType reportType;
@@ -126,6 +169,26 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
     final dateless = _isDateless(widget.reportType);
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final cacheKey = _reportCacheKey(
+      kind: 'table',
+      id: widget.reportType.apiPath,
+      startDate: dateless ? null : startDate,
+      endDate: dateless ? null : endDate,
+      locationId: selectedLocationId,
+    );
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadTableFromCache(cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load the report.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getReport(
       widget.reportType,
@@ -134,19 +197,40 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
       locationId: selectedLocationId,
     );
 
-    if (mounted) {
-      if (response.isSuccess) {
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        cacheKey, jsonEncode(_reportDataToJson(response.data!))));
+      if (mounted) {
         setState(() {
           _reportData = response.data;
           _isLoading = false;
         });
-      } else {
+      }
+    } else {
+      final hadCache = await _loadTableFromCache(cacheKey);
+      if (!hadCache && mounted) {
         setState(() {
           _error = response.message ?? 'Failed to load report';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadTableFromCache(String cacheKey) async {
+    final offlineProvider = context.read<OfflineProvider>();
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = ReportData.fromJson(jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
+      setState(() {
+        _reportData = data;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _loadGraphicalReport(String startDate, String endDate) async {
@@ -157,6 +241,26 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     // ReportType -- see the apiPath getter -- so this never needs its own
     // per-type list to stay in sync with.
     final graphType = widget.reportType.apiPath.replaceFirst('reports/graphical/', '');
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final cacheKey = _reportCacheKey(
+      kind: 'graph',
+      id: graphType,
+      startDate: startDate,
+      endDate: endDate,
+      locationId: selectedLocationId,
+    );
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadGraphicalFromCache(cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load the graphical report.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getGraphicalReport(
       graphType,
@@ -165,19 +269,41 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
       locationId: selectedLocationId,
     );
 
-    if (mounted) {
-      if (response.isSuccess) {
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        cacheKey, jsonEncode(_graphicalReportDataToJson(response.data!))));
+      if (mounted) {
         setState(() {
           _graphicalData = response.data;
           _isLoading = false;
         });
-      } else {
+      }
+    } else {
+      final hadCache = await _loadGraphicalFromCache(cacheKey);
+      if (!hadCache && mounted) {
         setState(() {
           _error = response.message ?? 'Failed to load graphical report';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadGraphicalFromCache(String cacheKey) async {
+    final offlineProvider = context.read<OfflineProvider>();
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = GraphicalReportData.fromJson(
+        jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
+      setState(() {
+        _graphicalData = data;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _selectDate() async {

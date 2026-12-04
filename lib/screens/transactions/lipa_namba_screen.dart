@@ -1,15 +1,21 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/lipa_namba.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
+import 'lipa_namba_transactions_screen.dart'
+    show kLipaNambaAccountsCacheKey, lipaNambaAccountToJson;
 import 'wakala_theme.dart';
 
 class LipaNambaScreen extends StatefulWidget {
@@ -38,20 +44,60 @@ class _LipaNambaScreenState extends State<LipaNambaScreen> {
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load data.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLipaNambaAccounts();
 
     if (!mounted) return;
     if (response.isSuccess) {
+      final accounts = response.data ?? [];
+      unawaited(offlineProvider.cacheSnapshot(kLipaNambaAccountsCacheKey,
+          jsonEncode({'accounts': accounts.map(lipaNambaAccountToJson).toList()})));
       setState(() {
-        _accounts = response.data ?? [];
+        _accounts = accounts;
         _isLoading = false;
       });
     } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = response.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(kLipaNambaAccountsCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _error = response.message;
+        _accounts = (data['accounts'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(LipaNambaAccount.fromJson)
+                .toList() ??
+            [];
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _showAddAccountDialog() async {

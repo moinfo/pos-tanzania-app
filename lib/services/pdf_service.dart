@@ -21,9 +21,18 @@ class PdfService {
   /// Load Unicode-compatible fonts
   static Future<void> _loadFonts() async {
     if (_regularFont == null || _boldFont == null) {
-      // Use Roboto from Google Fonts (supports Unicode/Swahili)
-      _regularFont = await PdfGoogleFonts.robotoRegular();
-      _boldFont = await PdfGoogleFonts.robotoBold();
+      try {
+        // Use Roboto from Google Fonts (supports Unicode/Swahili)
+        _regularFont = await PdfGoogleFonts.robotoRegular();
+        _boldFont = await PdfGoogleFonts.robotoBold();
+      } catch (e) {
+        // Fetches over the network on first use -- offline, fall back to
+        // the font bundled in the pdf package itself so printing/exporting
+        // a PDF still works (plain Latin text, which is all this app's
+        // Swahili content needs) instead of throwing.
+        _regularFont = pw.Font.helvetica();
+        _boldFont = pw.Font.helveticaBold();
+      }
     }
   }
 

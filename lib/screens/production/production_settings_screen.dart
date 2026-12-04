@@ -1,10 +1,29 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/production.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/production_messages.dart';
+
+const String _settingsCacheKey = 'production_settings';
+
+/// Mirrors ProductionSettings.fromJson()'s keys.
+Map<String, dynamic> _settingsToJson(ProductionSettings s) => {
+      'setting_id': s.settingId,
+      'production_location_id': s.productionLocationId,
+      'curing_location_id': s.curingLocationId,
+      'default_curing_days': s.defaultCuringDays,
+      'raw_valuation': s.rawValuation,
+      'block_on_short_stock': s.blockOnShortStock,
+      'reserve_for_sale': s.reserveForSale,
+      'tolerance_pct': s.tolerancePct,
+      'auto_release_cured': s.autoReleaseCured,
+    };
 
 /// Read-only view of the tenant's production configuration.
 ///
@@ -31,17 +50,56 @@ class _ProductionSettingsScreenState extends State<ProductionSettingsScreen> {
   }
 
   Future<void> _load() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load settings.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getProductionSettings();
     if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _settings = response.data;
-      } else {
-        _errorMessage = productionErrorMessage(response.message);
+    if (response.isSuccess && response.data != null) {
+      final settings = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _settingsCacheKey, jsonEncode(_settingsToJson(settings))));
+      setState(() {
+        _isLoading = false;
+        _settings = settings;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = productionErrorMessage(response.message);
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_settingsCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _settings = ProductionSettings.fromJson(data);
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   @override

@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/api_response.dart';
 import '../../models/contract.dart';
 import '../../models/contract_extras.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -40,11 +44,32 @@ class _ContractPaymentsScreenState extends State<ContractPaymentsScreen> {
   String _fmt(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  String get _cacheKey => 'contract_payments_${_fmt(_startDate)}_${_fmt(_endDate)}';
+
+  // Same cache key ContractsScreen/ContractDashboardScreen use for the plain
+  // `GET contracts` call -- reused here so the Add Payment dialog's contract
+  // picker still has something to show offline.
+  static const String _contractsCacheKey = 'contracts_list';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load payments.';
+        });
+      }
+      return;
+    }
 
     final results = await Future.wait([
       _apiService.getContractPayments(startDate: _fmt(_startDate), endDate: _fmt(_endDate)),
@@ -52,19 +77,74 @@ class _ContractPaymentsScreenState extends State<ContractPaymentsScreen> {
     ]);
     final paymentsResponse = results[0] as ApiResponse<List<ContractPaymentEntry>>;
     final contractsResponse = results[1] as ApiResponse<List<Contract>>;
+    if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (paymentsResponse.isSuccess && paymentsResponse.data != null) {
-        _payments = paymentsResponse.data;
-      } else {
-        _errorMessage = paymentsResponse.message;
+    if (paymentsResponse.isSuccess && paymentsResponse.data != null) {
+      final payments = paymentsResponse.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'payments': payments.map((p) => p.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _payments = payments;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = paymentsResponse.message;
+        });
       }
-      if (contractsResponse.isSuccess && contractsResponse.data != null) {
-        _activeContracts =
-            contractsResponse.data!.where((c) => !c.isCompleted && !c.isTerminated).toList();
+    }
+
+    if (contractsResponse.isSuccess && contractsResponse.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_contractsCacheKey,
+          jsonEncode({'contracts': contractsResponse.data!.map((c) => c.toJson()).toList()})));
+      if (mounted) {
+        setState(() {
+          _activeContracts = contractsResponse.data!
+              .where((c) => !c.isCompleted && !c.isTerminated)
+              .toList();
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached payments snapshot existed and was loaded.
+  /// Also opportunistically restores the contract picker from the shared
+  /// contracts cache, if present.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedContractsJson = await offlineProvider.getSnapshot(_contractsCacheKey);
+    if (cachedContractsJson != null) {
+      final contractsData = jsonDecode(cachedContractsJson) as Map<String, dynamic>;
+      final contracts = (contractsData['contracts'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(Contract.fromJson)
+              .toList() ??
+          [];
+      if (mounted) {
+        setState(() => _activeContracts =
+            contracts.where((c) => !c.isCompleted && !c.isTerminated).toList());
+      }
+    }
+
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final payments = (data['payments'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ContractPaymentEntry.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _payments = payments;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

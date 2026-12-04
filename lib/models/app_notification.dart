@@ -58,6 +58,27 @@ class AppNotification {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'title': title,
+        'body': body,
+        'data': data,
+        'is_read': isRead,
+        'created_at': createdAt,
+        'linked_person_id': linkedPersonId,
+        'linked_account_label': linkedAccountLabel,
+      };
+
+  factory AppNotification.fromCachedJson(Map<String, dynamic> json) {
+    final base = AppNotification.fromJson(json);
+    final linkedPersonId = json['linked_person_id'] as int?;
+    final linkedAccountLabel = json['linked_account_label']?.toString();
+    return linkedPersonId == null
+        ? base
+        : base.withLinkedAccount(linkedPersonId, linkedAccountLabel ?? '');
+  }
+
   AppNotification withLinkedAccount(int personId, String label) {
     return AppNotification(
       id: id,

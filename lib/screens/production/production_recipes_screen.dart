@@ -5,6 +5,8 @@ import '../../services/api_service.dart';
 import '../../models/production.dart';
 import '../../models/item.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
@@ -61,10 +63,26 @@ class _ProductionRecipesScreenState extends State<ProductionRecipesScreen> {
   /// so the recipes appear immediately; a failure only disables the form.
   Future<void> _loadItems() async {
     if (_items.isNotEmpty) return;
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineItems = await offlineProvider.getOfflineItems(limit: 500);
+      if (!mounted) return;
+      setState(() => _items = offlineItems.map((data) => Item.fromJson(data)).toList());
+      return;
+    }
+
     final response = await _apiService.getItems(limit: 500);
     if (!mounted) return;
     if (response.isSuccess && response.data != null) {
       setState(() => _items = response.data!);
+    } else if (offlineProvider.isInitialized) {
+      final offlineItems = await offlineProvider.getOfflineItems(limit: 500);
+      if (mounted && offlineItems.isNotEmpty) {
+        setState(() => _items = offlineItems.map((data) => Item.fromJson(data)).toList());
+      }
     }
   }
 

@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../models/contract_settings.dart';
@@ -49,22 +53,60 @@ class _ContractSettingsScreenState extends State<ContractSettingsScreen> {
     _load();
   }
 
+  static const String _cacheKey = 'contract_settings';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load settings.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getContractSettings();
     if (!mounted) return;
+
     if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(response.data!.toJson())));
       _applySettings(response.data!);
       setState(() => _isLoading = false);
     } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Saving still
+  /// needs connectivity -- this only lets settings be viewed offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    _applySettings(ContractSettings.fromJson(jsonDecode(cachedJson)));
+    if (mounted) {
       setState(() {
         _isLoading = false;
-        _errorMessage = response.message;
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   void _applySettings(ContractSettings s) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +7,8 @@ import '../models/credit.dart';
 import '../models/stock_location.dart';
 import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/app_bottom_navigation.dart';
 import '../widgets/glassmorphic_card.dart';
@@ -66,19 +69,46 @@ class _CreditsScreenState extends State<CreditsScreen> {
           .toList();
     }
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final offlineData = await offlineProvider.getOfflineSupervisorCredits();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _creditsData = offlineData;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getSupervisorCredits(
       locationIds: locationIds,
     );
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        if (response.isSuccess && response.data != null) {
+    if (response.isSuccess && response.data != null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
           _creditsData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load credits';
-        }
-      });
+        });
+      }
+    } else {
+      // Online call failed (e.g. connectivity dropped mid-request) -- fall
+      // back to the offline cache before showing an error, same as the
+      // isOnline-false branch above.
+      final offlineData = await offlineProvider.getOfflineSupervisorCredits();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          if (offlineData.supervisors.isNotEmpty) {
+            _creditsData = offlineData;
+          } else {
+            _errorMessage = response.message ?? 'Failed to load credits';
+          }
+        });
+      }
     }
   }
 
@@ -706,17 +736,52 @@ class _SupervisorCustomersScreenState extends State<SupervisorCustomersScreen> {
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final offlineData = await offlineProvider.getOfflineSupervisorCustomerCredits(
+        widget.supervisorId,
+        supervisorName: widget.supervisorName,
+      );
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _customersData = offlineData;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getSupervisorCustomers(widget.supervisorId);
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        if (response.isSuccess && response.data != null) {
+    if (response.isSuccess && response.data != null) {
+      // Cache for offline use -- this drill-down is only ever populated
+      // on-demand (see cacheSupervisorCustomerCredits()'s own doc), so a
+      // successful online visit is the only chance to seed it.
+      unawaited(offlineProvider.cacheSupervisorCustomerCredits(
+          widget.supervisorId, response.data!.customers));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
           _customersData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load customers';
-        }
-      });
+        });
+      }
+    } else {
+      final offlineData = await offlineProvider.getOfflineSupervisorCustomerCredits(
+        widget.supervisorId,
+        supervisorName: widget.supervisorName,
+      );
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          if (offlineData.customers.isNotEmpty) {
+            _customersData = offlineData;
+          } else {
+            _errorMessage = response.message ?? 'Failed to load customers';
+          }
+        });
+      }
     }
   }
 

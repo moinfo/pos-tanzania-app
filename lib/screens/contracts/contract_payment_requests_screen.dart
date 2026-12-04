@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/contract_extras.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
@@ -30,20 +34,71 @@ class _ContractPaymentRequestsScreenState extends State<ContractPaymentRequestsS
     _load();
   }
 
+  static const String _cacheKey = 'contract_payment_requests';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
-    final response = await _apiService.getContractPaymentRequests();
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _requests = response.data;
-      } else {
-        _errorMessage = response.message;
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load payment requests.';
+        });
       }
-    });
+      return;
+    }
+
+    final response = await _apiService.getContractPaymentRequests();
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final requests = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'requests': requests.map((r) => r.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _requests = requests;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Approve/
+  /// reject still need connectivity -- this only lets the queue be viewed
+  /// offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final requests = (data['requests'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ContractPaymentRequest.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _requests = requests;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _approve(ContractPaymentRequest r) async {

@@ -113,6 +113,28 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       _isSearching = true;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    Future<void> searchOffline() async {
+      final offlineItems = await offlineProvider.getOfflineItems(
+        search: query,
+        limit: 20,
+      );
+      setState(() {
+        _searchResults = offlineItems
+            .map((data) => Item.fromJson(data))
+            .where((item) => item.dormant == 'ACTIVE')
+            .toList();
+        _isSearching = false;
+      });
+    }
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      await searchOffline();
+      return;
+    }
+
     try {
       final response = await _apiService.getItems(
         search: query,
@@ -126,6 +148,8 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
               response.data!.where((item) => item.dormant == 'ACTIVE').toList();
           _isSearching = false;
         });
+      } else if (offlineProvider.isInitialized) {
+        await searchOffline();
       } else {
         setState(() {
           _searchResults = [];
@@ -133,10 +157,14 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
         });
       }
     } catch (e) {
-      setState(() {
-        _searchResults = [];
-        _isSearching = false;
-      });
+      if (offlineProvider.isInitialized) {
+        await searchOffline();
+      } else {
+        setState(() {
+          _searchResults = [];
+          _isSearching = false;
+        });
+      }
     }
   }
 
@@ -186,24 +214,49 @@ class _NewReceivingScreenState extends State<NewReceivingScreen> {
       return;
     }
 
-    // Call the appropriate API based on feature flag
-    final response = filterByLocation && selectedLocation != null
-        ? await _apiService.getSuppliersByLocation(selectedLocation.locationId)
-        : await _apiService.getSuppliers();
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
 
-    if (!response.isSuccess || response.data == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(response.message ?? 'Failed to load suppliers'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-      return;
+    // The offline cache has no location-scoped supplier list -- fall back to
+    // the full cached list rather than failing outright; still correct, just
+    // not location-filtered.
+    Future<List<Supplier>> loadOfflineSuppliers() async {
+      final offlineSuppliers = await offlineProvider.getOfflineSuppliers();
+      return offlineSuppliers
+          .map((data) => Supplier.fromJson({
+                ...data,
+                'supplier_id': data['person_id'],
+              }))
+          .toList();
     }
 
-    final suppliers = response.data!;
+    List<Supplier> suppliers;
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      suppliers = await loadOfflineSuppliers();
+    } else {
+      // Call the appropriate API based on feature flag
+      final response = filterByLocation && selectedLocation != null
+          ? await _apiService
+              .getSuppliersByLocation(selectedLocation.locationId)
+          : await _apiService.getSuppliers();
+
+      if (response.isSuccess && response.data != null) {
+        suppliers = response.data!;
+      } else if (offlineProvider.isInitialized) {
+        suppliers = await loadOfflineSuppliers();
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(response.message ?? 'Failed to load suppliers'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+    }
 
     if (!mounted) return;
 

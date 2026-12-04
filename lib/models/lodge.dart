@@ -38,6 +38,11 @@ class LodgeLocation {
       locationName: json['location_name']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'location_id': locationId,
+        'location_name': locationName,
+      };
 }
 
 /// `GET lodge/meta` -- loaded once after login (and whenever the app
@@ -86,6 +91,17 @@ class LodgeMeta {
       today: json['today']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'permissions': permissions,
+        'locations': locations.map((l) => l.toJson()).toList(),
+        'payment_types': paymentTypes,
+        'credit_payment_type': creditPaymentType,
+        'maintenance_categories': maintenanceCategories,
+        'date_format': dateFormat,
+        'currency_symbol': currencySymbol,
+        'today': today,
+      };
 }
 
 /// Per-night balance/occupancy math for a booking. Always comes FROM the
@@ -136,6 +152,21 @@ class LodgeLedger {
       overstay: _toBool(json['overstay']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'rate': rate,
+        'planned_nights': plannedNights,
+        'planned_total': plannedTotal,
+        'nights_so_far': nightsSoFar,
+        'charged': charged,
+        'paid': paid,
+        'balance_now': balanceNow,
+        'balance_planned': balancePlanned,
+        'nights_paid': nightsPaid,
+        'nights_unpaid': nightsUnpaid,
+        'paid_through': paidThrough,
+        'overstay': overstay,
+      };
 }
 
 class LodgeRoom {
@@ -191,6 +222,22 @@ class LodgeRoom {
           : null,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'room_id': roomId,
+        'location_id': locationId,
+        'room_number': roomNumber,
+        'room_type': roomType,
+        'rate': rate,
+        'status': status,
+        'status_label': statusLabel,
+        'purpose': purpose,
+        'occupant': occupant,
+        'for_sale': forSale,
+        'description': description,
+        'last_maintenance': lastMaintenance,
+        'current_booking': currentBooking?.toJson(),
+      };
 }
 
 class LodgeBooking {
@@ -272,6 +319,30 @@ class LodgeBooking {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'booking_id': bookingId,
+        'room_id': roomId,
+        'room_number': roomNumber,
+        'guest_name': guestName,
+        'guest_phone': guestPhone,
+        'guest_id_number': guestIdNumber,
+        'num_guests': numGuests,
+        'customer_id': customerId,
+        'credit_allowed': creditAllowed,
+        'check_in_date': checkInDate,
+        'check_out_date': checkOutDate,
+        'rate_per_night': ratePerNight,
+        'total_amount': totalAmount,
+        'amount_paid': amountPaid,
+        'balance': balance,
+        'status': status,
+        'sale_id': saleId,
+        'receipt_url': receiptUrl,
+        'notes': notes,
+        'ledger': ledger?.toJson(),
+        'payments': payments.map((p) => p.toJson()).toList(),
+      };
 }
 
 class LodgePayment {
@@ -313,6 +384,19 @@ class LodgePayment {
       editable: json['editable'] == null ? true : _toBool(json['editable']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'payment_id': paymentId,
+        'booking_id': bookingId,
+        'amount': amount,
+        'nights': nights,
+        'payment_type': paymentType,
+        'is_credit': isCredit,
+        'payment_time': paymentTime,
+        'note': note,
+        'received_by_name': receivedByName,
+        'editable': editable,
+      };
 }
 
 class LodgeRoomCounts {
@@ -339,6 +423,14 @@ class LodgeRoomCounts {
       maintenance: _toInt(json['maintenance']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'total': total,
+        'vacant': vacant,
+        'occupied': occupied,
+        'cleaning': cleaning,
+        'maintenance': maintenance,
+      };
 }
 
 class LodgeDashboardStats {
@@ -362,6 +454,13 @@ class LodgeDashboardStats {
       outstanding: _toDouble(json['outstanding']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'arrivals': arrivals,
+        'departures': departures,
+        'revenue_today': revenueToday,
+        'outstanding': outstanding,
+      };
 }
 
 /// `GET lodge/dashboard` -- the Lodge Board/home screen.
@@ -397,6 +496,14 @@ class LodgeDashboard {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'room_counts': roomCounts.toJson(),
+        'stats': stats.toJson(),
+        'rooms': rooms.map((r) => r.toJson()).toList(),
+        'arrivals': arrivals.map((b) => b.toJson()).toList(),
+        'departures': departures.map((b) => b.toJson()).toList(),
+      };
 }
 
 class LodgeStatementRow {
@@ -426,6 +533,15 @@ class LodgeStatementRow {
       future: _toBool(json['future']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        'type': type,
+        'charge': charge,
+        'payment': payment,
+        'balance': balance,
+        'future': future,
+      };
 }
 
 class LodgeStatement {
@@ -455,6 +571,13 @@ class LodgeStatement {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'booking': booking.toJson(),
+        'ledger': ledger.toJson(),
+        'rows': rows.map((r) => r.toJson()).toList(),
+        'payments': payments.map((p) => p.toJson()).toList(),
+      };
 }
 
 /// `GET lodge/customers/suggest?term=` -- customer autocomplete for the new
@@ -513,6 +636,11 @@ class LodgeBookingsList {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'total': total,
+        'bookings': bookings.map((b) => b.toJson()).toList(),
+      };
 }
 
 /// A booking bar on the Calendar -- deliberately separate from [LodgeBooking]
@@ -545,6 +673,15 @@ class LodgeCalendarBooking {
       status: json['status']?.toString() ?? 'reserved',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'booking_id': bookingId,
+        'room_id': roomId,
+        'guest_name': guestName,
+        'from': from,
+        'to': to,
+        'status': status,
+      };
 }
 
 /// `GET lodge/calendar?month=YYYY-MM` -- guest rooms only.
@@ -564,6 +701,11 @@ class LodgeCalendar {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'rooms': rooms.map((r) => r.toJson()).toList(),
+        'bookings': bookings.map((b) => b.toJson()).toList(),
+      };
 }
 
 class LodgePaymentsByType {
@@ -581,6 +723,11 @@ class LodgePaymentsByType {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'by_type': byType,
+        'payments': payments.map((p) => p.toJson()).toList(),
+      };
 }
 
 /// A row on the Guests register -- aggregated across a guest's bookings
@@ -619,6 +766,17 @@ class LodgeGuest {
       customerId: _toIntOrNull(json['customer_id']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'guest_key': guestKey,
+        'guest_name': name,
+        'guest_phone': phone,
+        'stays': stays,
+        'spent': spent,
+        'balance': balance,
+        'last_stay': lastStay,
+        'customer_id': customerId,
+      };
 }
 
 class LodgeExpenseCategory {
@@ -633,6 +791,8 @@ class LodgeExpenseCategory {
       name: json['category_name']?.toString() ?? json['name']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {'id': id, 'category_name': name};
 }
 
 class LodgeExpense {
@@ -665,6 +825,16 @@ class LodgeExpense {
       roomNumber: json['room_number']?.toString(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'expense_id': expenseId,
+        'date': date,
+        'amount': amount,
+        'payment_type': paymentType,
+        'category_name': categoryName,
+        'description': description,
+        'room_number': roomNumber,
+      };
 }
 
 class LodgeExpensesList {
@@ -681,6 +851,11 @@ class LodgeExpensesList {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'total': total,
+        'expenses': expenses.map((e) => e.toJson()).toList(),
+      };
 }
 
 /// `GET/POST lodge/day-close` -- README 3.15.
@@ -720,6 +895,18 @@ class LodgeDayCloseFigures {
       closingCash: _toDouble(json['closing_cash']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'opening_cash': openingCash,
+        'cash_in': cashIn,
+        'lipa_in': lipaIn,
+        'bank_in': bankIn,
+        'credit_in': creditIn,
+        'cash_expenses': cashExpenses,
+        'banked': banked,
+        'cash_submitted': cashSubmitted,
+        'closing_cash': closingCash,
+      };
 }
 
 class LodgeDayCloseRecent {
@@ -736,6 +923,12 @@ class LodgeDayCloseRecent {
       closed: _toBool(json['closed']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        'closing_cash': closingCash,
+        'closed': closed,
+      };
 }
 
 class LodgeDayClose {
@@ -777,6 +970,17 @@ class LodgeDayClose {
       bossReport: json['boss_report'] as List<dynamic>? ?? [],
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'closed': closed,
+        'figures': figures.toJson(),
+        'payments': payments.map((p) => p.toJson()).toList(),
+        'expenses': expenses.map((e) => e.toJson()).toList(),
+        'recent': recent.map((r) => r.toJson()).toList(),
+        'can_pick_date': canPickDate,
+        'can_edit_close': canEditClose,
+        'boss_report': bossReport,
+      };
 }
 
 /// `GET lodge/report` -- README 3.14.
@@ -816,6 +1020,18 @@ class LodgeReportTotals {
       maintenanceCost: _toDouble(json['maintenance_cost']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'revenue': revenue,
+        'paid': paid,
+        'balance': balance,
+        'nights_sold': nightsSold,
+        'occupancy_pct': occupancyPct,
+        'bookings': bookings,
+        'expenses': expenses,
+        'net': net,
+        'maintenance_cost': maintenanceCost,
+      };
 }
 
 class LodgeReportRoom {
@@ -854,6 +1070,18 @@ class LodgeReportRoom {
       maintenanceCost: _toDouble(json['maintenance_cost']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'room_id': roomId,
+        'room_number': roomNumber,
+        'bookings': bookings,
+        'nights': nightsSold,
+        'occupancy_pct': occupancyPct,
+        'revenue': revenue,
+        'paid': paid,
+        'balance': balance,
+        'maintenance_cost': maintenanceCost,
+      };
 }
 
 /// One row of the report's guest/booking list -- the web's "Guest list"
@@ -900,6 +1128,19 @@ class LodgeReportGuestRow {
       status: json['status']?.toString(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'booking_id': bookingId,
+        'guest_name': guestName,
+        'guest_phone': guestPhone,
+        'room_number': roomNumber,
+        'check_in_date': checkInDate,
+        'check_out_date': checkOutDate,
+        'nights': nights,
+        'total': total,
+        'paid': paid,
+        'status': status,
+      };
 }
 
 class LodgeReport {
@@ -920,6 +1161,12 @@ class LodgeReport {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'totals': totals.toJson(),
+        'rooms': rooms.map((r) => r.toJson()).toList(),
+        'guests': guests.map((g) => g.toJson()).toList(),
+      };
 }
 
 /// `GET lodge/forecast` -- README 3.16.
@@ -953,6 +1200,16 @@ class LodgeForecastRoom {
       actualOccupancy: _toDouble(json['actual_occupancy']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'room_id': roomId,
+        'room_number': roomNumber,
+        'rate': rate,
+        'day': day,
+        'month': month,
+        'year': year,
+        'actual_occupancy': actualOccupancy,
+      };
 }
 
 class LodgeForecastScenario {
@@ -993,6 +1250,17 @@ class LodgeForecastScenario {
       netYear: _toDouble(json['net_year']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'occupancy': occupancy,
+        'is_actual': isActual,
+        'is_selected': isSelected,
+        'day': day,
+        'month': month,
+        'year': year,
+        'net_month': netMonth,
+        'net_year': netYear,
+      };
 }
 
 /// `rate x days` at 100% occupancy -- the server sends this as its own
@@ -1011,6 +1279,8 @@ class LodgeForecastCapacity {
       year: _toDouble(json['year']),
     );
   }
+
+  Map<String, dynamic> toJson() => {'day': day, 'month': month, 'year': year};
 }
 
 class LodgeForecast {
@@ -1058,6 +1328,17 @@ class LodgeForecast {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'rooms': rooms.map((r) => r.toJson()).toList(),
+        'totals': {'day': totalDay, 'month': totalMonth, 'year': totalYear},
+        'full_capacity': fullCapacity.toJson(),
+        'expenses_month': expensesMonth,
+        'net_month': netMonth,
+        'net_year': netYear,
+        'actual_occupancy': actualOccupancy,
+        'scenarios': scenarios.map((s) => s.toJson()).toList(),
+      };
 }
 
 /// `GET/POST lodge/messages/settings` -- README 3.17.
@@ -1088,6 +1369,15 @@ class LodgeMessageEvent {
       cron: json['cron']?.toString(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'event': event,
+        'label': label,
+        'enabled': enabled,
+        'template': template,
+        'default_template': defaultTemplate,
+        'cron': cron,
+      };
 }
 
 class LodgeBossPhone {
@@ -1122,6 +1412,12 @@ class LodgeBossSettings {
       template: json['template']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'phones': phones.map((p) => p.toJson()).toList(),
+        'template': template,
+      };
 }
 
 class LodgeMessagesStatus {
@@ -1138,6 +1434,12 @@ class LodgeMessagesStatus {
       whatsappReady: _toBool(json['whatsapp_ready']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'linked': linked,
+        'balance': balance,
+        'whatsapp_ready': whatsappReady,
+      };
 }
 
 class LodgeMessagesSettings {
@@ -1172,6 +1474,16 @@ class LodgeMessagesSettings {
       canEdit: json['can_edit'] == null ? true : _toBool(json['can_edit']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'channel': channel,
+        'sms_name': smsName,
+        'events': events.map((e) => e.toJson()).toList(),
+        'boss': boss.toJson(),
+        'status': status.toJson(),
+        'can_edit': canEdit,
+      };
 }
 
 class LodgeMessageLogEntry {
@@ -1204,6 +1516,16 @@ class LodgeMessageLogEntry {
       createdAt: json['created_at']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'event': event,
+        'channel': channel,
+        'phone': phone,
+        'status': status,
+        'response': response,
+        'message': message,
+        'created_at': createdAt,
+      };
 }
 
 /// `GET/POST lodge/rooms/{id}/maintenance` -- README 3.10.
@@ -1237,4 +1559,14 @@ class LodgeMaintenance {
       expenseId: _toIntOrNull(json['expense_id']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'maintenance_id': maintenanceId,
+        'done_on': doneOn,
+        'category': category,
+        'description': description,
+        'done_by': doneBy,
+        'cost': cost,
+        'expense_id': expenseId,
+      };
 }

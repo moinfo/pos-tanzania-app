@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -51,11 +54,31 @@ class _LodgeBoardScreenState extends State<LodgeBoardScreen> {
     super.dispose();
   }
 
+  static const String _metaCacheKey = 'lodge_meta';
+  String get _dashboardCacheKey => 'lodge_dashboard_${_locationId ?? 'all'}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final cachedMetaJson = await offlineProvider.getSnapshot(_metaCacheKey);
+      if (cachedMetaJson != null) {
+        setState(() => _meta = LodgeMeta.fromJson(jsonDecode(cachedMetaJson)));
+        await _loadDashboard(showSpinner: false);
+      } else if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Unable to load Lodge. Please connect to internet.';
+        });
+      }
+      return;
+    }
 
     final metaResponse = await _apiService.getLodgeMeta();
     if (!mounted) return;
@@ -70,6 +93,7 @@ class _LodgeBoardScreenState extends State<LodgeBoardScreen> {
       return;
     }
 
+    unawaited(offlineProvider.cacheSnapshot(_metaCacheKey, jsonEncode(metaResponse.data!.toJson())));
     setState(() => _meta = metaResponse.data);
     await _loadDashboard(showSpinner: false);
   }
@@ -77,18 +101,54 @@ class _LodgeBoardScreenState extends State<LodgeBoardScreen> {
   Future<void> _loadDashboard({bool showSpinner = true}) async {
     if (showSpinner && mounted) setState(() => _isLoading = true);
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadDashboardFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the dashboard.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeDashboard(locationId: _locationId);
     if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_dashboardCacheKey, jsonEncode(response.data!.toJson())));
+      setState(() {
+        _isLoading = false;
         _dashboard = response.data;
         _errorMessage = null;
-      } else {
-        _errorMessage = response.message;
+      });
+    } else {
+      final hadCache = await _loadDashboardFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached dashboard snapshot existed and was loaded.
+  Future<bool> _loadDashboardFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_dashboardCacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _dashboard = LodgeDashboard.fromJson(jsonDecode(cachedJson));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   void _openBookingDetail(int bookingId) async {

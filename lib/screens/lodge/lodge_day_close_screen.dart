@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
@@ -52,26 +56,73 @@ class _LodgeDayCloseScreenState extends State<LodgeDayCloseScreen> {
     super.dispose();
   }
 
+  String get _cacheKey => 'lodge_day_close_${Formatters.formatDateForApi(_date)}_${_locationId ?? 'all'}';
+
+  void _applyDayClose(LodgeDayClose data) {
+    _data = data;
+    _bankedController.text = data.figures.banked.toStringAsFixed(0);
+    _submittedController.text = data.figures.cashSubmitted.toStringAsFixed(0);
+  }
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load day close.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeDayClose(
       date: Formatters.formatDateForApi(_date),
       locationId: _locationId,
     );
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _data = response.data;
-        _bankedController.text = _data!.figures.banked.toStringAsFixed(0);
-        _submittedController.text = _data!.figures.cashSubmitted.toStringAsFixed(0);
-      } else {
-        _errorMessage = response.message;
+
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(response.data!.toJson())));
+      setState(() {
+        _isLoading = false;
+        _applyDayClose(response.data!);
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Day-close is
+  /// read-only offline -- submitting a close/reopen still needs
+  /// connectivity, same reasoning as the backend's first-save-of-month
+  /// snapshot risk on the stock-tracking screens.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _applyDayClose(LodgeDayClose.fromJson(jsonDecode(cachedJson)));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickDate() async {

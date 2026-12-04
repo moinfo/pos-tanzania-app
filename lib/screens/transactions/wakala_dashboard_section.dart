@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/permission_model.dart';
 import '../../models/transaction.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -12,6 +16,38 @@ import 'cash_basis_screen.dart';
 import 'customer_transactions_screen.dart';
 import 'wakala_screen.dart';
 import 'wakala_theme.dart';
+
+const String _dashboardCacheKey = 'wakala_dashboard';
+
+/// Mirrors WakalaDashboardDay.fromJson()'s keys.
+Map<String, dynamic> _dayToJson(WakalaDashboardDay d) => {
+      'deposited': d.deposited,
+      'withdrawn': d.withdrawn,
+      'float': d.float,
+      'cash': d.cash,
+      'wakala_expenses': d.wakalaExpenses,
+      'lipa_namba_fees': d.lipaNambaFees,
+      'net_balance': d.netBalance,
+      'position': d.position,
+    };
+
+/// Mirrors WakalaDashboard.fromJson()'s keys.
+Map<String, dynamic> _dashboardToJson(WakalaDashboard d) => {
+      'date': d.date,
+      'previous_date': d.previousDate,
+      'today': _dayToJson(d.today),
+      'yesterday': _dayToJson(d.yesterday),
+      'change': {
+        'position': d.change.position,
+        'deposited': d.change.deposited,
+        'withdrawn': d.change.withdrawn,
+        'lipa_namba_fees': d.change.lipaNambaFees,
+        'wakala_expenses': d.change.wakalaExpenses,
+        'net_balance': d.change.netBalance,
+      },
+      'float_percent': d.floatPercent,
+      'cash_percent': d.cashPercent,
+    };
 
 /// "Where the money is" -- float+cash position today vs yesterday, plus
 /// today's flows. Mirrors the web Dashboard tab (transactions/index,
@@ -42,16 +78,57 @@ class _WakalaDashboardSectionState extends State<WakalaDashboardSection> {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the dashboard.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getWakalaDashboard();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _dashboard = response.data;
-      } else {
-        _errorMessage = response.message;
+
+    if (response.isSuccess && response.data != null) {
+      final dashboard = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _dashboardCacheKey, jsonEncode(_dashboardToJson(dashboard))));
+      setState(() {
+        _isLoading = false;
+        _dashboard = dashboard;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_dashboardCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _dashboard = WakalaDashboard.fromJson(data);
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   @override

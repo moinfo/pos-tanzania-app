@@ -25,8 +25,16 @@ class ReportExportService {
 
   static Future<void> _loadFonts() async {
     if (_regularFont == null || _boldFont == null) {
-      _regularFont = await PdfGoogleFonts.robotoRegular();
-      _boldFont = await PdfGoogleFonts.robotoBold();
+      try {
+        _regularFont = await PdfGoogleFonts.robotoRegular();
+        _boldFont = await PdfGoogleFonts.robotoBold();
+      } catch (e) {
+        // Fetches over the network on first use -- offline, fall back to
+        // the font bundled in the pdf package itself (see PdfService's
+        // matching catch) so exporting a report to PDF still works.
+        _regularFont = pw.Font.helvetica();
+        _boldFont = pw.Font.helveticaBold();
+      }
     }
   }
 

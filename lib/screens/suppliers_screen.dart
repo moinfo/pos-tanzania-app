@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/permission_model.dart';
 import '../models/supplier.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
@@ -47,12 +49,48 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    Future<List<Supplier>> loadOfflineSuppliers() async {
+      final offlineSuppliers = await offlineProvider.getOfflineSuppliers();
+      return offlineSuppliers
+          .map((data) => Supplier.fromJson({
+                ...data,
+                'supplier_id': data['person_id'],
+              }))
+          .toList();
+    }
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineSuppliers = await loadOfflineSuppliers();
+      setState(() {
+        _isLoading = false;
+        _suppliers = offlineSuppliers;
+        _filteredSuppliers = _suppliers;
+        _errorMessage = null;
+      });
+      return;
+    }
+
     final response = await _apiService.getSuppliers();
 
+    if (response.isSuccess) {
+      setState(() {
+        _isLoading = false;
+        _suppliers = response.data ?? [];
+        _filteredSuppliers = _suppliers;
+      });
+      return;
+    }
+
+    // API failed -- try the offline cache before surfacing an error.
+    final offlineSuppliers =
+        offlineProvider.isInitialized ? await loadOfflineSuppliers() : <Supplier>[];
     setState(() {
       _isLoading = false;
-      if (response.isSuccess) {
-        _suppliers = response.data ?? [];
+      if (offlineSuppliers.isNotEmpty) {
+        _suppliers = offlineSuppliers;
         _filteredSuppliers = _suppliers;
       } else {
         _errorMessage = response.message;

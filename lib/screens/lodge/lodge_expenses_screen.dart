@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -34,24 +38,65 @@ class _LodgeExpensesScreenState extends State<LodgeExpensesScreen> {
     _load();
   }
 
+  String get _cacheKey =>
+      'lodge_expenses_${Formatters.formatDateForApi(_startDate)}_${Formatters.formatDateForApi(_endDate)}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load expenses.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeExpenses(
       startDate: Formatters.formatDateForApi(_startDate),
       endDate: Formatters.formatDateForApi(_endDate),
     );
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
+
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(response.data!.toJson())));
+      setState(() {
+        _isLoading = false;
         _data = response.data;
-      } else {
-        _errorMessage = response.message;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _data = LodgeExpensesList.fromJson(jsonDecode(cachedJson));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

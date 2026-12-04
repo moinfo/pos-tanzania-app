@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/transaction.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
@@ -11,6 +15,21 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+const String _simsCacheKey = 'wakala_sims';
+
+/// Mirrors Sim.fromJson()'s keys.
+Map<String, dynamic> _simToJson(Sim s) =>
+    {'id': s.id, 'name': s.name, 'description': s.description};
+
+/// Mirrors WakalaTransaction.fromJson()'s keys.
+Map<String, dynamic> _wakalaTransactionToJson(WakalaTransaction t) => {
+      'id': t.id,
+      'sim_id': t.simId,
+      'sim_name': t.simName,
+      'amount': t.amount,
+      'date': t.date,
+    };
 
 class WakalaScreen extends StatefulWidget {
   const WakalaScreen({super.key});
@@ -51,11 +70,29 @@ class _WakalaScreenState extends State<WakalaScreen>
     super.dispose();
   }
 
+  String get _transactionsCacheKey =>
+      'wakala_transactions_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'No internet connection. Connect to load transactions.';
+        });
+      }
+      return;
+    }
 
     try {
       final simsResponse = await _apiService.getSims();
@@ -68,26 +105,71 @@ class _WakalaScreenState extends State<WakalaScreen>
       );
 
       if (simsResponse.isSuccess && transactionsResponse.isSuccess && mounted) {
+        final sims = simsResponse.data ?? [];
+        final transactions = transactionsResponse.data?.transactions ?? [];
+        final total = transactionsResponse.data?.total ?? 0;
+        unawaited(offlineProvider.cacheSnapshot(
+            _simsCacheKey, jsonEncode({'sims': sims.map(_simToJson).toList()})));
+        unawaited(offlineProvider.cacheSnapshot(
+          _transactionsCacheKey,
+          jsonEncode({
+            'transactions': transactions.map(_wakalaTransactionToJson).toList(),
+            'total': total,
+          }),
+        ));
         setState(() {
-          _sims = simsResponse.data ?? [];
-          _transactions = transactionsResponse.data?.transactions ?? [];
-          _total = transactionsResponse.data?.total ?? 0;
+          _sims = sims;
+          _transactions = transactions;
+          _total = total;
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = simsResponse.message ?? transactionsResponse.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = simsResponse.message ?? transactionsResponse.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load data: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached transactions snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final simsJson = await offlineProvider.getSnapshot(_simsCacheKey);
+    final transactionsJson = await offlineProvider.getSnapshot(_transactionsCacheKey);
+    if (transactionsJson == null) return false;
+
+    final simsData =
+        simsJson == null ? <String, dynamic>{} : jsonDecode(simsJson) as Map<String, dynamic>;
+    final transactionsData = jsonDecode(transactionsJson) as Map<String, dynamic>;
+
+    if (!mounted) return true;
+    setState(() {
+      _sims = (simsData['sims'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(Sim.fromJson)
+              .toList() ??
+          [];
+      _transactions = (transactionsData['transactions'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(WakalaTransaction.fromJson)
+              .toList() ??
+          [];
+      _total = (transactionsData['total'] as num?)?.toDouble() ?? 0;
+      _isLoading = false;
+      _error = null;
+    });
+    return true;
   }
 
   Future<void> _showAddSimDialog() async {

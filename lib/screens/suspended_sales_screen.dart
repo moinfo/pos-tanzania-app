@@ -1,15 +1,35 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/sale.dart';
 import '../models/stock_location.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/sale_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
 import '../utils/constants.dart';
 import '../widgets/app_bottom_navigation.dart';
 import '../widgets/skeleton_loader.dart';
+
+/// Mirrors SuspendedSale.fromJson()'s keys so a cached snapshot round-trips
+/// through the model exactly like a fresh API response would.
+Map<String, dynamic> _suspendedSaleToJson(SuspendedSale s) => {
+      'sale_id': s.saleId,
+      'sale_time': s.saleTime,
+      'employee_id': s.employeeId,
+      'employee_name': s.employeeName,
+      'customer_id': s.customerId,
+      'customer_name': s.customerName,
+      'comment': s.comment,
+      'item_count': s.itemCount,
+      'subtotal': s.subtotal,
+      'total_discount': s.totalDiscount,
+      'total': s.total,
+    };
 
 class SuspendedSalesScreen extends StatefulWidget {
   const SuspendedSalesScreen({super.key});
@@ -65,13 +85,25 @@ class _SuspendedSalesScreenState extends State<SuspendedSalesScreen> {
     _loadSuspendedSales();
   }
 
+  String _cacheKey(int? locationId) => 'suspended_sales_${startDate}_${endDate}_${locationId ?? 'all'}';
+
   Future<void> _loadSuspendedSales() async {
     setState(() => _isLoading = true);
 
-    try {
-      final locationProvider = context.read<LocationProvider>();
-      final selectedLocationId = locationProvider.selectedLocation?.locationId;
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final locationProvider = context.read<LocationProvider>();
+    final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+      if (!hadCache) {
+        setState(() => _isLoading = false);
+      }
+      return;
+    }
+
+    try {
       final response = await _apiService.getSuspendedSales(
         locationId: selectedLocationId,
         startDate: startDate,
@@ -79,28 +111,56 @@ class _SuspendedSalesScreenState extends State<SuspendedSalesScreen> {
       );
 
       if (response.isSuccess && response.data != null) {
+        final sales = response.data!;
+        sales.sort((a, b) =>
+          DateTime.parse(b.saleTime).compareTo(DateTime.parse(a.saleTime))
+        );
+        unawaited(offlineProvider.cacheSnapshot(_cacheKey(selectedLocationId),
+            jsonEncode({'sales': sales.map(_suspendedSaleToJson).toList()})));
         setState(() {
-          _suspendedSales = response.data!;
-          // Sort by date descending (newest first)
-          _suspendedSales.sort((a, b) =>
-            DateTime.parse(b.saleTime).compareTo(DateTime.parse(a.saleTime))
-          );
+          _suspendedSales = sales;
           _isLoading = false;
         });
       } else {
-        setState(() => _isLoading = false);
-        // Only show error if it's not a format exception (which might be from other API calls)
-        if (mounted && !response.message.contains('FormatException')) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response.message)),
-          );
+        final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+        if (!hadCache) {
+          setState(() => _isLoading = false);
+          // Only show error if it's not a format exception (which might be from other API calls)
+          if (mounted && !response.message.contains('FormatException')) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(response.message)),
+            );
+          }
         }
       }
     } catch (e) {
-      setState(() => _isLoading = false);
-      // Silently handle errors - don't show to user
-      print('Error loading suspended sales: $e');
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+      if (!hadCache) {
+        setState(() => _isLoading = false);
+        // Silently handle errors - don't show to user
+        debugPrint('Error loading suspended sales: $e');
+      }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, int? locationId) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey(locationId));
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final sales = (data['sales'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(SuspendedSale.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _suspendedSales = sales;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _resumeSale(SuspendedSale sale) async {

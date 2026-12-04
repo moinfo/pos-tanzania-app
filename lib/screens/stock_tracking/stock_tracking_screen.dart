@@ -1,14 +1,99 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock_tracking.dart';
 import '../../models/stock_location.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/database_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'item_tracking_screen.dart';
+
+Map<String, dynamic> _stockTrackingItemToJson(StockTrackingItem i) => {
+      'item_id': i.itemId,
+      'name': i.name,
+      'is_verified': i.isVerified,
+      'opening': i.opening,
+      'purchased': i.purchased,
+      'total': i.total,
+      'sold': i.sold,
+      'closing': i.closing,
+      'actual': i.actual,
+      'is_balanced': i.isBalanced,
+      'unit_price': i.unitPrice,
+      'cost_price': i.costPrice,
+      'stock_value': i.stockValue,
+      'sales': i.sales,
+      'discount': i.discount,
+      'net_sales': i.netSales,
+    };
+
+Map<String, dynamic> _stockTrackingTotalsToJson(StockTrackingTotals t) => {
+      'stock_value': t.stockValue,
+      'total_sales': t.totalSales,
+      'total_discount': t.totalDiscount,
+      'total_net_sales': t.totalNetSales,
+    };
+
+Map<String, dynamic> _cashFlowSummaryToJson(CashFlowSummary c) => {
+      'net_sales': c.netSales,
+      'customer_credit': c.customerCredit,
+      'cash_sales': c.cashSales,
+      'customer_payments': c.customerPayments,
+      'total_cash': c.totalCash,
+      'expenses': c.expenses,
+      'cash_after_expenses': c.cashAfterExpenses,
+      'bank_deposits': c.bankDeposits,
+      'net_cash': c.netCash,
+    };
+
+Map<String, dynamic> _customerCreditEntryToJson(CustomerCreditEntry e) => {
+      'sale_id': e.saleId,
+      'customer_name': e.customerName,
+      'items': e.items,
+      'amount': e.amount,
+    };
+
+Map<String, dynamic> _customerPaymentEntryToJson(CustomerPaymentEntry e) => {
+      'customer_name': e.customerName,
+      'amount': e.amount,
+    };
+
+Map<String, dynamic> _supplierBankPaymentEntryToJson(
+        SupplierBankPaymentEntry e) =>
+    {
+      'supplier_name': e.supplierName,
+      'amount': e.amount,
+    };
+
+Map<String, dynamic> _stockTrackingReportToJson(StockTrackingReport r) => {
+      'date': r.date,
+      'stock_location_id': r.stockLocationId,
+      'items': r.items.map(_stockTrackingItemToJson).toList(),
+      'totals': _stockTrackingTotalsToJson(r.totals),
+      'cash_flow': _cashFlowSummaryToJson(r.cashFlow),
+      'customer_credits': {
+        'total': r.customerCreditsTotal,
+        'list': r.customerCreditsList.map(_customerCreditEntryToJson).toList(),
+      },
+      'customer_payments': {
+        'total': r.customerPaymentsTotal,
+        'list':
+            r.customerPaymentsList.map(_customerPaymentEntryToJson).toList(),
+      },
+      'supplier_bank_payments': {
+        'total': r.supplierBankPaymentsTotal,
+        'list': r.supplierBankPaymentsList
+            .map(_supplierBankPaymentEntryToJson)
+            .toList(),
+      },
+    };
 
 class StockTrackingScreen extends StatefulWidget {
   const StockTrackingScreen({super.key});
@@ -35,47 +120,67 @@ class _StockTrackingScreenState extends State<StockTrackingScreen> {
   }
 
   Future<void> _loadLocations() async {
-    print('=== STOCK TRACKING DEBUG ===');
-    print('Loading stock locations...');
+    final connectivityProvider = context.read<ConnectivityProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadLocationsFromCache();
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = 'No internet connection. Connect to load locations.';
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getStockTrackingLocations();
 
-    print('Locations Response - isSuccess: ${response.isSuccess}');
-    print('Locations Response - message: ${response.message}');
-    print('Locations Response - data: ${response.data}');
-    print('Locations Response - statusCode: ${response.statusCode}');
-
     if (response.isSuccess && response.data != null) {
-      print('Locations loaded successfully: ${response.data!.length} locations');
-      for (var loc in response.data!) {
-        print('  - Location: ${loc.locationId} - ${loc.locationName}');
-      }
       setState(() {
         _locations = response.data!;
         if (_locations.isNotEmpty) {
           _selectedLocation = _locations.first;
-          print('Selected first location: ${_selectedLocation!.locationName}');
           _loadReport();
         }
       });
     } else {
-      print('ERROR loading locations: ${response.message}');
-      setState(() {
-        _errorMessage = response.message ?? 'Failed to load locations';
-      });
+      final hadCache = await _loadLocationsFromCache();
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = response.message ?? 'Failed to load locations';
+        });
+      }
+    }
+  }
+
+  /// Falls back to the tenant-wide stock_locations table OfflineProvider
+  /// keeps synced for other screens (e.g. LocationProvider) rather than a
+  /// bespoke cache of its own -- same list, different endpoint. Returns
+  /// true if that cache had anything to show.
+  Future<bool> _loadLocationsFromCache() async {
+    try {
+      final rows = await DatabaseService.instance.getStockLocations();
+      if (rows.isEmpty) return false;
+
+      final locations = rows.map((row) => StockLocation.fromJson(row)).toList();
+      if (mounted) {
+        setState(() {
+          _locations = locations;
+          if (_locations.isNotEmpty) {
+            _selectedLocation = _locations.first;
+            _loadReport();
+          }
+        });
+      }
+      return true;
+    } catch (e) {
+      return false;
     }
   }
 
   Future<void> _loadReport() async {
     if (_selectedLocation == null) {
-      print('ERROR: No location selected');
       return;
     }
-
-    print('=== LOADING STOCK REPORT ===');
-    print('Location ID: ${_selectedLocation!.locationId}');
-    print('Location Name: ${_selectedLocation!.locationName}');
-    print('Date: ${DateFormat('yyyy-MM-dd').format(_selectedDate)}');
 
     setState(() {
       _isLoading = true;
@@ -83,33 +188,59 @@ class _StockTrackingScreenState extends State<StockTrackingScreen> {
     });
 
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
-    print('Calling API: getStockTracking(date: $dateStr, stockLocationId: ${_selectedLocation!.locationId})');
+    final cacheKey = 'stock_tracking_${dateStr}_loc${_selectedLocation!.locationId}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = 'No internet connection. Connect to load stock tracking.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getStockTracking(
       date: dateStr,
       stockLocationId: _selectedLocation!.locationId,
     );
 
-    print('Report Response - isSuccess: ${response.isSuccess}');
-    print('Report Response - message: ${response.message}');
-    print('Report Response - statusCode: ${response.statusCode}');
-
     if (response.isSuccess && response.data != null) {
-      print('Report loaded successfully!');
-      print('Items count: ${response.data!.items.length}');
-      print('Total Net Sales: ${response.data!.totals.totalNetSales}');
-      print('Stock Value: ${response.data!.totals.stockValue}');
+      unawaited(offlineProvider.cacheSnapshot(
+          cacheKey, jsonEncode(_stockTrackingReportToJson(response.data!))));
       setState(() {
         _report = response.data;
         _isLoading = false;
       });
     } else {
-      print('ERROR loading report: ${response.message}');
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = response.message ?? 'Failed to load stock tracking';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached report snapshot existed and was loaded.
+  Future<bool> _loadReportFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final report = StockTrackingReport.fromJson(
+        jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
       setState(() {
-        _errorMessage = response.message ?? 'Failed to load stock tracking';
+        _report = report;
         _isLoading = false;
       });
     }
+    return true;
   }
 
   Future<void> _selectDate() async {

@@ -52,6 +52,22 @@ class BankingListItem {
       createdAt: json['created_at']?.toString(),
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'amount': amount,
+      'date': date,
+      'bank_name': bankName,
+      'depositor': depositor,
+      'supervisor_id': supervisorId,
+      'supervisor_name': supervisorName,
+      if (stockLocationId != null) 'stock_location_id': stockLocationId,
+      if (locationName != null) 'location_name': locationName,
+      if (picFile != null) 'pic_file': picFile,
+      if (createdAt != null) 'created_at': createdAt,
+    };
+  }
 }
 
 class BankingCreate {

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,7 +8,44 @@ import '../models/transfer_approval.dart';
 import '../models/permission_model.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
+
+const _kTransferApprovalsCacheKey = 'transfer_approvals';
+
+Map<String, dynamic>? _transferDiffToJson(TransferDiff? t) {
+  if (t == null) return null;
+  return {
+    'from_item_id': t.fromItemId,
+    'from_item': t.fromItem,
+    'from_qty': t.fromQty,
+    'from_before': t.fromBefore,
+    'to_item_id': t.toItemId,
+    'to_item': t.toItem,
+    'to_qty': t.toQty,
+    'to_before': t.toBefore,
+    'note': t.note,
+  };
+}
+
+List<Map<String, dynamic>> _transferApprovalsToJson(
+        List<TransferApproval> requests) =>
+    requests
+        .map((r) => {
+              'request_id': r.requestId,
+              'source': r.source,
+              'status': r.status,
+              'requested_by': r.requestedBy,
+              'requester_name': r.requesterName,
+              'created_at': r.createdAt,
+              'approved_by': r.approvedBy,
+              'approver_name': r.approverName,
+              'approved_at': r.approvedAt,
+              'reason': r.reason,
+              'transfer': _transferDiffToJson(r.transfer),
+            })
+        .toList();
 
 /// Review queue for stock transfer requests, staged while a tenant has
 /// "Require approval for stock transfers" turned on (My Subscription). The
@@ -56,18 +95,60 @@ class _TransferApprovalsScreenState extends State<TransferApprovalsScreen> {
       _selectedIds.clear();
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load transfer approvals.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getTransferApprovals();
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        _kTransferApprovalsCacheKey,
+        jsonEncode(_transferApprovalsToJson(response.data!.requests)),
+      ));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _requests = response.data!.requests;
+        });
+      }
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson =
+        await offlineProvider.getSnapshot(_kTransferApprovalsCacheKey);
+    if (cachedJson == null) return false;
+
+    final rows = (jsonDecode(cachedJson) as List)
+        .map((r) => TransferApproval.fromJson(r as Map<String, dynamic>))
+        .toList();
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _requests = response.data!.requests;
-        } else {
-          _errorMessage = response.message;
-        }
+        _requests = rows;
       });
     }
+    return true;
   }
 
   String _formatDate(String? dateStr) {

@@ -128,7 +128,16 @@ class Customer {
       oneTimeCreditLimit: parseDoubleValue(json['one_time_credit_limit']),
       dueDate: parseIntValue(json['due_date'], 7),
       badDebtor: parseIntValue(json['bad_debtor'], 30),
-      dormant: json['dormant']?.toString() ?? 'ACTIVE',
+      // The offline cache stores this as the 0/1 int its SQL filters are
+      // written against (see OfflineProvider._syncCustomers()), not the
+      // 'ACTIVE'/'DORMANT' string the live API sends -- without this,
+      // toString() on the cached int silently turned it into the literal
+      // string '0'/'1', which never matches a `== 'DORMANT'` check anywhere
+      // downstream (same bug class as Item.dormant, fixed elsewhere this
+      // session, just silent here instead of throwing).
+      dormant: json['dormant'] is int
+          ? (json['dormant'] == 1 ? 'DORMANT' : 'ACTIVE')
+          : (json['dormant']?.toString() ?? 'ACTIVE'),
       balance: parseDoubleValue(json['balance']),
       days: json['days'] != null ? parseIntValue(json['days']) : null,
       supervisor: json['supervisor'] != null

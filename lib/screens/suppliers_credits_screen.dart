@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,7 +8,9 @@ import '../models/supplier_credit.dart';
 import '../models/supplier.dart' hide SupplierTransaction;
 import '../models/stock_location.dart';
 import '../models/permission_model.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
 import '../widgets/skeleton_loader.dart';
@@ -14,6 +18,69 @@ import '../widgets/app_bottom_navigation.dart';
 import '../widgets/glassmorphic_card.dart';
 import '../widgets/permission_wrapper.dart';
 import '../utils/constants.dart';
+
+/// Mirrors SupplierCredit.fromJson()'s keys for the SuppliersCreditsScreen
+/// offline snapshot.
+Map<String, dynamic> _supplierCreditToJson(SupplierCredit s) => {
+      'supplier_id': s.supplierId,
+      'first_name': s.firstName,
+      'last_name': s.lastName,
+      'company_name': s.companyName,
+      'phone': s.phone,
+      'credit': s.credit,
+      'debit': s.debit,
+      'balance': s.balance,
+    };
+
+/// Mirrors SupplierTransaction.fromJson()'s keys.
+Map<String, dynamic> _supplierTransactionToJson(SupplierTransaction t) => {
+      'id': t.id,
+      'date': t.date,
+      'credit': t.credit,
+      'debit': t.debit,
+      'receiving_id': t.receivingId,
+      'description': t.description,
+      'balance': t.balance,
+    };
+
+/// Mirrors SupplierCreditTransaction.fromJson()'s keys.
+Map<String, dynamic> _supplierCreditTransactionToJson(SupplierCreditTransaction c) => {
+      'receiving_id': c.receivingId,
+      'date': c.date,
+      'credit': c.credit,
+      'paid': c.paid,
+      'balance': c.balance,
+      'due_date': c.dueDate,
+      'payment_due_date': c.paymentDueDate,
+      'employee_name': c.employeeName,
+      'is_bad_debtor': c.isBadDebtor,
+    };
+
+/// Mirrors SupplierDailyCreditEntry.fromJson()'s keys.
+Map<String, dynamic> _supplierDailyCreditEntryToJson(SupplierDailyCreditEntry c) => {
+      'receiving_id': c.receivingId,
+      'date': c.date,
+      'supplier_name': c.supplierName,
+      'company_name': c.companyName,
+      'supplier_id': c.supplierId,
+      'amount': c.amount,
+      'employee_name': c.employeeName,
+      'employee_id': c.employeeId,
+      'reference': c.reference,
+    };
+
+/// Mirrors SupplierDailyDebtEntry.fromJson()'s keys.
+Map<String, dynamic> _supplierDailyDebtEntryToJson(SupplierDailyDebtEntry d) => {
+      'id': d.id,
+      'date': d.date,
+      'supplier_name': d.supplierName,
+      'supplier_id': d.supplierId,
+      'amount': d.amount,
+      'employee_name': d.employeeName,
+      'employee_id': d.employeeId,
+      'description': d.description,
+      'payment_id': d.paymentId,
+    };
 
 /// Suppliers Credits Screen - Shows list of suppliers with their credit balances
 /// Similar to web /suppliers_creditors page
@@ -47,11 +114,27 @@ class _SuppliersCreditsScreenState extends State<SuppliersCreditsScreen> {
     _loadCredits();
   }
 
+  static const String _cacheKey = 'suppliers_creditors_list';
+
   Future<void> _loadCredits() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load supplier credits.';
+        });
+      }
+      return;
+    }
 
     // Get location IDs from location provider
     final locationProvider = context.read<LocationProvider>();
@@ -72,16 +155,51 @@ class _SuppliersCreditsScreenState extends State<SuppliersCreditsScreen> {
       locationIds: locationIds,
     );
 
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({
+          'suppliers': data.suppliers.map(_supplierCreditToJson).toList(),
+          'summary': {
+            'total_credit': data.summary.totalCredit,
+            'total_debit': data.summary.totalDebit,
+            'total_balance': data.summary.totalBalance,
+            'supplier_count': data.summary.supplierCount,
+          },
+        }),
+      ));
+      setState(() {
+        _isLoading = false;
+        _creditsData = data;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message ?? 'Failed to load supplier credits';
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _creditsData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load supplier credits';
-        }
+        _creditsData = SupplierCreditsResponse.fromJson(data);
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   List<SupplierCredit> get _filteredSuppliers {
@@ -779,11 +897,28 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
     _loadAccount();
   }
 
+  String get _cacheKey =>
+      'supplier_account_${widget.supplierId}_${_dateFormat.format(_startDate)}_${_dateFormat.format(_endDate)}';
+
   Future<void> _loadAccount() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the supplier account.';
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getSupplierCreditorAccount(
       widget.supplierId,
@@ -791,16 +926,56 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
       endDate: _dateFormat.format(_endDate),
     );
 
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({
+          'supplier_id': data.supplierId,
+          'supplier_name': data.supplierName,
+          'company_name': data.companyName,
+          'phone': data.phone,
+          'start_date': data.startDate,
+          'end_date': data.endDate,
+          'opening_balance': data.openingBalance,
+          'current_balance': data.currentBalance,
+          'total_credit': data.totalCredit,
+          'total_debit': data.totalDebit,
+          'transactions': data.transactions.map(_supplierTransactionToJson).toList(),
+          'credit_transactions': data.creditTransactions.map(_supplierCreditTransactionToJson).toList(),
+        }),
+      ));
+      setState(() {
+        _isLoading = false;
+        _accountData = data;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message ?? 'Failed to load account';
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _accountData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load account';
-        }
+        _accountData = SupplierAccountResponse.fromJson(data);
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {
@@ -1223,11 +1398,27 @@ class _SupplierDailyCreditReportScreenState extends State<SupplierDailyCreditRep
     _loadReport();
   }
 
+  String get _cacheKey =>
+      'supplier_daily_credit_report_${_dateFormat.format(_startDate)}_${_dateFormat.format(_endDate)}';
+
   Future<void> _loadReport() async {
     setState(() { _isLoading = true; _errorMessage = null; });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
     final locationProvider = context.read<LocationProvider>();
     final isLeruma = ApiService.currentClient?.id == 'leruma';
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the daily credit report.';
+        });
+      }
+      return;
+    }
 
     List<int>? locationIds;
     if (isLeruma && locationProvider.selectedLocation != null) {
@@ -1242,16 +1433,51 @@ class _SupplierDailyCreditReportScreenState extends State<SupplierDailyCreditRep
       locationIds: locationIds,
     );
 
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({
+          'start_date': data.startDate,
+          'end_date': data.endDate,
+          'credits': data.credits.map(_supplierDailyCreditEntryToJson).toList(),
+          'summary': {
+            'total_amount': data.summary.totalAmount,
+            'count': data.summary.count,
+          },
+        }),
+      ));
+      setState(() {
+        _isLoading = false;
+        _reportData = data;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message ?? 'Failed to load report';
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _reportData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load report';
-        }
+        _reportData = SupplierDailyCreditResponse.fromJson(data);
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   List<SupplierDailyCreditEntry> get _filteredCredits {
@@ -1624,11 +1850,27 @@ class _SupplierDailyDebtReportScreenState extends State<SupplierDailyDebtReportS
     _loadReport();
   }
 
+  String get _cacheKey =>
+      'supplier_daily_debt_report_${_dateFormat.format(_startDate)}_${_dateFormat.format(_endDate)}';
+
   Future<void> _loadReport() async {
     setState(() { _isLoading = true; _errorMessage = null; });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
     final locationProvider = context.read<LocationProvider>();
     final isLeruma = ApiService.currentClient?.id == 'leruma';
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the daily debt report.';
+        });
+      }
+      return;
+    }
 
     List<int>? locationIds;
     if (isLeruma && locationProvider.selectedLocation != null) {
@@ -1643,16 +1885,51 @@ class _SupplierDailyDebtReportScreenState extends State<SupplierDailyDebtReportS
       locationIds: locationIds,
     );
 
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({
+          'start_date': data.startDate,
+          'end_date': data.endDate,
+          'debts': data.debts.map(_supplierDailyDebtEntryToJson).toList(),
+          'summary': {
+            'total_amount': data.summary.totalAmount,
+            'count': data.summary.count,
+          },
+        }),
+      ));
+      setState(() {
+        _isLoading = false;
+        _reportData = data;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message ?? 'Failed to load report';
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _reportData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load report';
-        }
+        _reportData = SupplierDailyDebtResponse.fromJson(data);
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   List<SupplierDailyDebtEntry> get _filteredDebts {

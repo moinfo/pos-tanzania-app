@@ -1,13 +1,30 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/transaction.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'customer_statement_screen.dart';
+
+const String _balancesCacheKey = 'customer_balances';
+
+/// Mirrors CustomerTransactionBalance.fromJson()'s keys.
+Map<String, dynamic> _balanceToJson(CustomerTransactionBalance b) => {
+      'customer_id': b.customerId,
+      'customer_name': b.customerName,
+      'total_deposited': b.totalDeposited,
+      'total_withdrawn': b.totalWithdrawn,
+      'balance': b.balance,
+      'start_date': b.startDate,
+      'end_date': b.endDate,
+    };
 
 class CustomerBalanceScreen extends StatefulWidget {
   const CustomerBalanceScreen({super.key});
@@ -38,44 +55,83 @@ class _CustomerBalanceScreenState extends State<CustomerBalanceScreen> {
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load customer balances.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     try {
       final response = await _apiService.getAllCustomersBalance();
 
       if (response.isSuccess && mounted) {
         final balances = response.data ?? [];
-
-        // Calculate totals
-        double totalDeposited = 0;
-        double totalWithdrawn = 0;
-        double totalBalance = 0;
-
-        for (var b in balances) {
-          totalDeposited += b.totalDeposited;
-          totalWithdrawn += b.totalWithdrawn;
-          totalBalance += b.balance;
-        }
-
-        setState(() {
-          _balances = balances;
-          _totalDeposited = totalDeposited;
-          _totalWithdrawn = totalWithdrawn;
-          _totalBalance = totalBalance;
-          _isLoading = false;
-        });
+        unawaited(offlineProvider.cacheSnapshot(_balancesCacheKey,
+            jsonEncode({'balances': balances.map(_balanceToJson).toList()})));
+        _applyBalances(balances);
       } else {
-        setState(() {
-          _error = response.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = response.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load data: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  void _applyBalances(List<CustomerTransactionBalance> balances) {
+    double totalDeposited = 0;
+    double totalWithdrawn = 0;
+    double totalBalance = 0;
+
+    for (var b in balances) {
+      totalDeposited += b.totalDeposited;
+      totalWithdrawn += b.totalWithdrawn;
+      totalBalance += b.balance;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _balances = balances;
+      _totalDeposited = totalDeposited;
+      _totalWithdrawn = totalWithdrawn;
+      _totalBalance = totalBalance;
+      _isLoading = false;
+      _error = null;
+    });
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_balancesCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final balances = (data['balances'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(CustomerTransactionBalance.fromJson)
+            .toList() ??
+        [];
+    _applyBalances(balances);
+    return true;
   }
 
   @override

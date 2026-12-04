@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/lipa_namba.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
@@ -11,6 +15,47 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+/// Shared across the three Lipa Namba screens so caching accounts once (on
+/// whichever screen is opened online first) benefits all of them.
+const String kLipaNambaAccountsCacheKey = 'lipa_namba_accounts';
+
+/// Mirrors LipaNambaAccount.fromJson()'s keys.
+Map<String, dynamic> lipaNambaAccountToJson(LipaNambaAccount a) => {
+      'id': a.id,
+      'name': a.name,
+      'number': a.number,
+      'description': a.description,
+      'total_deposits': a.totalDeposits,
+      'total_withdraws': a.totalWithdraws,
+      'total_fees': a.totalFees,
+      'float': a.float,
+    };
+
+/// Mirrors LipaNambaTransaction.fromJson()'s keys.
+Map<String, dynamic> _transactionToJson(LipaNambaTransaction t) => {
+      'id': t.id,
+      'lipa_namba_id': t.lipaNambaId,
+      'lipa_namba_name': t.lipaNambaName,
+      'lipa_namba_number': t.lipaNambaNumber,
+      'type': t.type,
+      'amount': t.amount,
+      'fee': t.fee,
+      'client_name': t.clientName,
+      'client_phone': t.clientPhone,
+      'notes': t.notes,
+      'transaction_date': t.transactionDate,
+    };
+
+/// Mirrors LipaNambaTransactionsSummary.fromJson()'s keys.
+Map<String, dynamic> _summaryToJson(LipaNambaTransactionsSummary s) => {
+      'total_deposits': s.totalDeposits,
+      'total_withdraws': s.totalWithdraws,
+      'total_fees': s.totalFees,
+      'deposit_count': s.depositCount,
+      'withdraw_count': s.withdrawCount,
+      'net': s.net,
+    };
 
 class LipaNambaTransactionsScreen extends StatefulWidget {
   const LipaNambaTransactionsScreen({super.key});
@@ -38,11 +83,30 @@ class _LipaNambaTransactionsScreenState extends State<LipaNambaTransactionsScree
     _loadData();
   }
 
+  String get _transactionsCacheKey =>
+      'lipa_namba_transactions_${_selectedAccountId ?? 'all'}_'
+      '${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load data.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final accountsResponse = await _apiService.getLipaNambaAccounts();
@@ -57,26 +121,78 @@ class _LipaNambaTransactionsScreenState extends State<LipaNambaTransactionsScree
 
       if (!mounted) return;
       if (accountsResponse.isSuccess && transactionsResponse.isSuccess) {
+        final accounts = accountsResponse.data ?? [];
+        final transactions = transactionsResponse.data?.transactions ?? [];
+        final summary = transactionsResponse.data?.summary;
+        unawaited(offlineProvider.cacheSnapshot(kLipaNambaAccountsCacheKey,
+            jsonEncode({'accounts': accounts.map(lipaNambaAccountToJson).toList()})));
+        unawaited(offlineProvider.cacheSnapshot(
+          _transactionsCacheKey,
+          jsonEncode({
+            'transactions': transactions.map(_transactionToJson).toList(),
+            'summary': summary == null ? null : _summaryToJson(summary),
+          }),
+        ));
         setState(() {
-          _accounts = accountsResponse.data ?? [];
-          _transactions = transactionsResponse.data?.transactions ?? [];
-          _summary = transactionsResponse.data?.summary;
+          _accounts = accounts;
+          _transactions = transactions;
+          _summary = summary;
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = accountsResponse.message ?? transactionsResponse.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = accountsResponse.message ?? transactionsResponse.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load data: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if cached accounts AND transactions both existed and were
+  /// loaded. Partial cache (e.g. accounts but not this date range) is not
+  /// treated as a hit -- the transactions list is the point of the screen.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final accountsJson = await offlineProvider.getSnapshot(kLipaNambaAccountsCacheKey);
+    final transactionsJson = await offlineProvider.getSnapshot(_transactionsCacheKey);
+    if (transactionsJson == null) return false;
+
+    final accountsData = accountsJson == null
+        ? <String, dynamic>{}
+        : jsonDecode(accountsJson) as Map<String, dynamic>;
+    final transactionsData = jsonDecode(transactionsJson) as Map<String, dynamic>;
+
+    if (mounted) {
+      setState(() {
+        _accounts = (accountsData['accounts'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(LipaNambaAccount.fromJson)
+                .toList() ??
+            [];
+        _transactions = (transactionsData['transactions'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(LipaNambaTransaction.fromJson)
+                .toList() ??
+            [];
+        _summary = transactionsData['summary'] == null
+            ? null
+            : LipaNambaTransactionsSummary.fromJson(
+                transactionsData['summary'] as Map<String, dynamic>);
+        _isLoading = false;
+        _error = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _deleteTransaction(LipaNambaTransaction transaction) async {

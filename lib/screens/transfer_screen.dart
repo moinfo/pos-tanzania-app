@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
 import 'create_transfer_screen.dart';
@@ -33,11 +37,28 @@ class _TransferScreenState extends State<TransferScreen> {
     _load();
   }
 
+  String get _cacheKey =>
+      'transfers_${DateFormat('yyyy-MM-dd').format(_dateFrom)}_${DateFormat('yyyy-MM-dd').format(_dateTo)}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load transfers.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final result = await _apiService.getTransfers(
       dateFrom: _dateFrom,
@@ -46,16 +67,41 @@ class _TransferScreenState extends State<TransferScreen> {
     if (!mounted) return;
 
     if (result.isSuccess) {
+      final transfers = result.data ?? [];
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode({'transfers': transfers})));
       setState(() {
-        _transfers = result.data ?? [];
+        _transfers = transfers;
         _isLoading = false;
       });
     } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = result.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final transfers = (data['transfers'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList() ??
+        [];
+    if (mounted) {
       setState(() {
-        _error = result.message;
+        _transfers = transfers;
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _pickDateRange(bool isDark) async {

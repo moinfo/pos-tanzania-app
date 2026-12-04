@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../utils/constants.dart';
 
 /// Shared look for Transactions/e-Wakala mode -- "Ledger chip" identity,
@@ -12,6 +11,11 @@ import '../../utils/constants.dart';
 /// border or a circle badge), its own bottom nav style (flat white bar,
 /// blue pill behind the active icon). Scoped to lib/screens/transactions/
 /// only.
+///
+/// display()/body() used GoogleFonts.spaceGrotesk()/publicSans(), which
+/// fetch the font file over the network on first use -- with no bundled
+/// fallback, that threw on every build offline. Plain TextStyle (platform
+/// default font) instead: no network dependency.
 class WakalaTheme {
   static TextStyle display({
     required double size,
@@ -20,7 +24,7 @@ class WakalaTheme {
     double? letterSpacing,
     Color? color,
   }) {
-    return GoogleFonts.spaceGrotesk(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,
@@ -35,7 +39,7 @@ class WakalaTheme {
     double? height,
     Color? color,
   }) {
-    return GoogleFonts.publicSans(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,

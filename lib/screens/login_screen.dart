@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +6,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../providers/auth_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/receiving_provider.dart';
 import '../providers/sale_provider.dart';
 import '../providers/theme_provider.dart';
@@ -117,6 +119,13 @@ class _LoginScreenState extends State<LoginScreen> {
         await _offerBiometricEnrollment();
       }
 
+      // Retry the offline master-data sync (items/customers/...) now that
+      // we have a fresh token -- if OfflineProvider's own sync at app
+      // launch ran before login (no token yet, or a stale one), it failed
+      // silently and never recorded a timestamp, so this re-attempt is the
+      // only thing that actually populates the cache for this session.
+      unawaited(context.read<OfflineProvider>().syncMasterData());
+
       // Initialize location provider after successful login
       final locationProvider = context.read<LocationProvider>();
       await locationProvider.initialize();
@@ -203,6 +212,9 @@ class _LoginScreenState extends State<LoginScreen> {
       final success = await authProvider.login(username, password);
 
       if (success && mounted) {
+        // See _handleLogin()'s matching call for why this is needed here too.
+        unawaited(context.read<OfflineProvider>().syncMasterData());
+
         // Initialize location provider after successful login
         final locationProvider = context.read<LocationProvider>();
         await locationProvider.initialize();

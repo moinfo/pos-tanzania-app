@@ -124,6 +124,26 @@ class ItemHierarchyNode {
       pendingFullEdit: item['pending_full_edit'] as bool? ?? false,
     );
   }
+
+  /// Mirrors fromJson()'s nested {item: {...}, depth, children} shape so a
+  /// cached snapshot round-trips through fromJson() unchanged.
+  Map<String, dynamic> toJson() => {
+        'item': {
+          'item_id': itemId,
+          'name': name,
+          'category': category,
+          'cost_price': costPrice,
+          'unit_price': unitPrice,
+          'receiving_quantity': receivingQuantity,
+          'reorder_level': reorderLevel,
+          'is_verified': isVerified,
+          'stock_qty': stockQty,
+          'pending_fields': pendingFields,
+          'pending_full_edit': pendingFullEdit,
+        },
+        'depth': depth,
+        'children': children.map((c) => c.toJson()).toList(),
+      };
 }
 
 /// Full api/items/hierarchy payload -- the tree plus the same category list
@@ -152,4 +172,10 @@ class ItemHierarchyResult {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'tree': tree.map((n) => n.toJson()).toList(),
+        'total': total,
+        'categories': categories,
+      };
 }

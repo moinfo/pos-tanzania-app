@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -37,11 +41,29 @@ class _LodgePaymentsScreenState extends State<LodgePaymentsScreen> {
     _load();
   }
 
+  String get _cacheKey =>
+      'lodge_payments_${Formatters.formatDateForApi(_startDate)}_${Formatters.formatDateForApi(_endDate)}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load payments.';
+        });
+      }
+      return;
+    }
+
     final results = await Future.wait([
       _apiService.getLodgePayments(
         startDate: Formatters.formatDateForApi(_startDate),
@@ -52,15 +74,40 @@ class _LodgePaymentsScreenState extends State<LodgePaymentsScreen> {
     if (!mounted) return;
     final response = results[0];
     final metaResponse = results[1];
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _data = response.data as LodgePaymentsByType;
-      } else {
-        _errorMessage = response.message;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data as LodgePaymentsByType;
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(data.toJson())));
+      setState(() {
+        _isLoading = false;
+        _data = data;
+        if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta?;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+          if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta?;
+        });
       }
-      if (metaResponse.isSuccess) _meta = metaResponse.data as LodgeMeta?;
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _data = LodgePaymentsByType.fromJson(jsonDecode(cachedJson));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

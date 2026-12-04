@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
 import '../services/api_service.dart';
@@ -49,11 +52,29 @@ class _ContractDetailsScreenState extends State<ContractDetailsScreen> {
     _loadStatement();
   }
 
+  String get _cacheKey =>
+      'contract_statement_${_contract.id}_${Formatters.formatDateForApi(_startDate)}_'
+      '${Formatters.formatDateForApi(_endDate)}';
+
   Future<void> _loadStatement() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the statement.';
+        });
+      }
+      return;
+    }
 
     final result = await _apiService.getContractStatement(
       _contract.id,
@@ -61,18 +82,48 @@ class _ContractDetailsScreenState extends State<ContractDetailsScreen> {
       endDate: Formatters.formatDateForApi(_endDate),
     );
 
-    setState(() {
-      if (result.isSuccess && result.data != null) {
-        final statementData = result.data!['statement'] as List;
-        _statement =
-            statementData.map((item) => StatementEntry.fromJson(item)).toList();
+    if (result.isSuccess && result.data != null) {
+      final statementData = result.data!['statement'] as List;
+      final statement =
+          statementData.map((item) => StatementEntry.fromJson(item)).toList();
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'statement': statement.map((e) => e.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _statement = statement;
         _errorMessage = null;
-      } else {
-        _statement = null;
-        _errorMessage = result.message ?? 'Failed to load statement';
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache) {
+        setState(() {
+          _isLoading = false;
+          _statement = null;
+          _errorMessage = result.message ?? 'Failed to load statement';
+        });
       }
-      _isLoading = false;
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final statement = (data['statement'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(StatementEntry.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _statement = statement;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _selectStartDate() async {

@@ -1,10 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../models/shop.dart';
 import '../models/customer.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../widgets/app_bottom_navigation.dart';
 import '../utils/constants.dart';
 
@@ -28,24 +33,68 @@ class _ShopsScreenState extends State<ShopsScreen> {
     _loadShops();
   }
 
+  String get _cacheKey => 'shops_list_${_searchQuery.isEmpty ? 'all' : _searchQuery}';
+
   Future<void> _loadShops() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load shops.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getShops(search: _searchQuery.isEmpty ? null : _searchQuery);
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'shops': response.data!.map((s) => s.toJson()).toList()})));
+      if (mounted) {
+        setState(() {
+          _shops = response.data!;
+          _isLoading = false;
+        });
+      }
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final shops = (data['shops'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(Shop.fromJson)
+            .toList() ??
+        [];
     if (mounted) {
       setState(() {
+        _shops = shops;
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _shops = response.data!;
-        } else {
-          _errorMessage = response.message;
-        }
       });
     }
+    return true;
   }
 
   void _showAddShopDialog() {

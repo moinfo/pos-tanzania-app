@@ -43,6 +43,17 @@ class SuspendedSummaryItem {
     if (value is int) return value.toDouble();
     return double.tryParse(value.toString()) ?? 0.0;
   }
+
+  Map<String, dynamic> toJson() => {
+        'item_id': itemId,
+        'location_id': locationId,
+        'item_name': itemName,
+        'suspended_quantity': suspendedQuantity,
+        'bonge_quantity': bongeQuantity,
+        'difference': difference,
+        'total_amount': totalAmount,
+        'weight': weight,
+      };
 }
 
 /// Suspended summary totals
@@ -76,6 +87,13 @@ class SuspendedSummaryTotals {
     if (value is int) return value.toDouble();
     return double.tryParse(value.toString()) ?? 0.0;
   }
+
+  Map<String, dynamic> toJson() => {
+        'total_quantity': totalQuantity,
+        'grand_total': grandTotal,
+        'total_weight': totalWeight,
+        'item_count': itemCount,
+      };
 }
 
 /// Suspended summary response
@@ -99,4 +117,9 @@ class SuspendedSummaryResponse {
           json['totals'] as Map<String, dynamic>? ?? {}),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'items': items.map((i) => i.toJson()).toList(),
+        'totals': totals.toJson(),
+      };
 }

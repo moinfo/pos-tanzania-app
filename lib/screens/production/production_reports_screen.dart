@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,7 +7,28 @@ import '../../services/api_service.dart';
 import '../../models/production_report.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/location_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../utils/constants.dart';
+
+const _kProductionRawMaterialsCacheKey = 'production_raw_materials';
+
+/// Round-trips back into the server's original single-entry-map shape
+/// ({field: label[, sorter: 'number_sorter']}) so ReportColumn.fromJson can
+/// re-parse it unchanged.
+Map<String, dynamic> _columnToJson(ReportColumn c) => {
+      c.field: c.label,
+      if (c.isNumeric) 'sorter': 'number_sorter',
+    };
+
+Map<String, dynamic> _productionReportToJson(ProductionReport r) => {
+      'columns': r.columns.map(_columnToJson).toList(),
+      'data': r.rows,
+      'summary': r.summary,
+    };
+
+List<Map<String, dynamic>> _rawMaterialsToJson(List<RawMaterial> materials) =>
+    materials.map((m) => {'item_id': m.itemId, 'name': m.name}).toList();
 
 /// Menu of the production reports. Each entry opens the same generic viewer --
 /// they all return {data, summary, columns}, so the only thing that differs is
@@ -175,22 +198,64 @@ class _ProductionReportViewScreenState
 
   Future<void> _loadMaterials() async {
     setState(() => _isLoading = true);
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadMaterialsFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load materials.';
+        });
+      }
+      if (_materialId != null) _load();
+      return;
+    }
+
     final response = await _apiService.getProductionRawMaterials();
     if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_kProductionRawMaterialsCacheKey,
+          jsonEncode(_rawMaterialsToJson(response.data!))));
+      setState(() {
+        _isLoading = false;
         _materials = response.data!;
         // Auto-select so the report shows something immediately rather than
         // an empty screen with a picker the user has to discover.
         if (_materials.isNotEmpty) _materialId = _materials.first.itemId;
-      } else {
-        _errorMessage = response.message;
+      });
+    } else {
+      final hadCache = await _loadMaterialsFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
 
     if (_materialId != null) _load();
+  }
+
+  /// Returns true if a cached materials list existed and was loaded.
+  Future<bool> _loadMaterialsFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson =
+        await offlineProvider.getSnapshot(_kProductionRawMaterialsCacheKey);
+    if (cachedJson == null) return false;
+
+    final materials = (jsonDecode(cachedJson) as List)
+        .map((m) => RawMaterial.fromJson(m as Map<String, dynamic>))
+        .toList();
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _materials = materials;
+        if (_materials.isNotEmpty) _materialId = _materials.first.itemId;
+      });
+    }
+    return true;
   }
 
   Future<void> _load() async {
@@ -208,24 +273,68 @@ class _ProductionReportViewScreenState
     final locationId = _needsMaterial
         ? null
         : context.read<LocationProvider>().selectedLocation?.locationId;
+    final startDateStr = _dateApi.format(_range.start);
+    final endDateStr = _dateApi.format(_range.end);
+    final cacheKey = 'production_report_${widget.reportKey}_${startDateStr}_'
+        '${endDateStr}_mat${_needsMaterial ? _materialId : 'none'}_'
+        'loc${locationId ?? 'all'}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the report.';
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getProductionReport(
       widget.reportKey,
-      startDate: _dateApi.format(_range.start),
-      endDate: _dateApi.format(_range.end),
+      startDate: startDateStr,
+      endDate: endDateStr,
       itemId: _needsMaterial ? _materialId : null,
       locationId: locationId,
     );
 
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
+
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+          cacheKey, jsonEncode(_productionReportToJson(response.data!))));
+      setState(() {
+        _isLoading = false;
         _report = response.data;
-      } else {
-        _errorMessage = response.message;
+      });
+    } else {
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached report snapshot existed and was loaded.
+  Future<bool> _loadReportFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final report =
+        ProductionReport.fromJson(jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _report = report;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

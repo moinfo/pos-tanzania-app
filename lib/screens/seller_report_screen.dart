@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../models/stock_location.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
@@ -67,6 +71,21 @@ class _SellerReportScreenState extends State<SellerReportScreen> {
     });
 
     final dateStr = Formatters.formatDateForApi(_selectedDate);
+    final cacheKey =
+        'sellers_report_${dateStr}_loc${_selectedLocation?.locationId ?? 'all'}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = 'No internet connection. Connect to load sellers report.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final result = await _apiService.getSellersReport(
       startDate: dateStr,
@@ -74,17 +93,42 @@ class _SellerReportScreenState extends State<SellerReportScreen> {
       locationId: _selectedLocation?.locationId,
     );
 
-    setState(() {
-      if (result.isSuccess && result.data != null) {
+    if (result.isSuccess && result.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(cacheKey, jsonEncode(result.data)));
+      setState(() {
         _sellers = List<Map<String, dynamic>>.from(result.data!['sellers'] ?? []);
         _isAdmin = result.data!['is_admin'] ?? false;
         _errorMessage = null;
-      } else {
-        _sellers = [];
-        _errorMessage = result.message ?? 'Failed to load sellers report';
+        _isLoading = false;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _sellers = [];
+          _errorMessage = result.message ?? 'Failed to load sellers report';
+          _isLoading = false;
+        });
       }
-      _isLoading = false;
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _sellers = List<Map<String, dynamic>>.from(data['sellers'] ?? []);
+        _isAdmin = data['is_admin'] ?? false;
+        _errorMessage = null;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _selectDate() async {

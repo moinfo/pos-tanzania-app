@@ -8,6 +8,8 @@ import '../models/customer_card.dart';
 import '../models/customer.dart';
 import '../models/nfc_wallet.dart';
 import '../models/permission_model.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
 import '../widgets/nfc_scan_dialog.dart';
@@ -50,17 +52,43 @@ class _NfcCardsScreenState extends State<NfcCardsScreen> {
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final offlineCards = await offlineProvider.getOfflineNfcCards();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _cards = offlineCards;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getAllCustomerCards();
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        if (response.isSuccess && response.data != null) {
+    if (response.isSuccess && response.data != null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
           _cards = response.data!;
-        } else {
-          _errorMessage = response.message;
-        }
-      });
+        });
+      }
+    } else {
+      // Online call failed -- fall back to the offline cache before
+      // showing an error, same as the isOnline-false branch above.
+      final offlineCards = await offlineProvider.getOfflineNfcCards();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          if (offlineCards.isNotEmpty) {
+            _cards = offlineCards;
+          } else {
+            _errorMessage = response.message;
+          }
+        });
+      }
     }
   }
 
@@ -1292,13 +1320,42 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
   }
 
   Future<void> _loadCustomers() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineCustomers = await offlineProvider.getOfflineCustomers(limit: 100);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
+          _filteredCustomers = _customers;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getCustomers(limit: 100);
 
+    if (response.isSuccess && response.data != null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _customers = response.data!;
+          _filteredCustomers = _customers;
+        });
+      }
+      return;
+    }
+
+    // API failed -- try the offline cache before leaving the list empty.
+    final offlineCustomers =
+        offlineProvider.isInitialized ? await offlineProvider.getOfflineCustomers(limit: 100) : [];
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _customers = response.data!;
+        if (offlineCustomers.isNotEmpty) {
+          _customers = offlineCustomers.map((data) => Customer.fromJson(data)).toList();
           _filteredCustomers = _customers;
         }
       });

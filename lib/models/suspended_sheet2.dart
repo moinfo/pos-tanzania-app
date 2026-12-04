@@ -27,6 +27,13 @@ class SuspendedSheet2Item {
     if (value is int) return value.toDouble();
     return double.tryParse(value.toString()) ?? 0.0;
   }
+
+  Map<String, dynamic> toJson() => {
+        'item_id': itemId,
+        'item_name': itemName,
+        'quantity': quantity,
+        'free_quantity': freeQuantity,
+      };
 }
 
 /// Model for suspended sale sheet2 (delivery sheet format - no prices)
@@ -95,4 +102,17 @@ class SuspendedSheet2Sale {
   bool get hasFreeItems {
     return items.any((item) => item.freeQuantity > 0);
   }
+
+  Map<String, dynamic> toJson() => {
+        'sale_id': saleId,
+        'sale_time': saleTime,
+        'employee_id': employeeId,
+        'employee_name': employeeName,
+        'customer_id': customerId,
+        'customer_name': customerName,
+        'customer_phone': customerPhone,
+        'comment': comment,
+        'items': items.map((i) => i.toJson()).toList(),
+        'total_quantity': totalQuantity,
+      };
 }

@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/transaction.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
@@ -11,6 +15,21 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+const String _cashCategoriesCacheKey = 'cash_basis_categories';
+
+/// Mirrors CashBasisCategory.fromJson()'s keys.
+Map<String, dynamic> _cashCategoryToJson(CashBasisCategory c) =>
+    {'id': c.id, 'name': c.name, 'description': c.description};
+
+/// Mirrors CashBasisTransaction.fromJson()'s keys.
+Map<String, dynamic> _cashTransactionToJson(CashBasisTransaction t) => {
+      'id': t.id,
+      'cash_basis_id': t.cashBasisId,
+      'cash_basis_name': t.cashBasisName,
+      'amount': t.amount,
+      'date': t.date,
+    };
 
 class CashBasisScreen extends StatefulWidget {
   const CashBasisScreen({super.key});
@@ -53,11 +72,29 @@ class _CashBasisScreenState extends State<CashBasisScreen>
     super.dispose();
   }
 
+  String get _transactionsCacheKey =>
+      'cash_basis_transactions_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load data.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final categoriesResponse = await _apiService.getCashBasisCategories();
@@ -70,10 +107,23 @@ class _CashBasisScreenState extends State<CashBasisScreen>
       );
 
       if (categoriesResponse.isSuccess && transactionsResponse.isSuccess && mounted) {
+        final categories = categoriesResponse.data ?? [];
+        final transactions = transactionsResponse.data?.transactions ?? [];
+        final total = transactionsResponse.data?.total ?? 0;
+        unawaited(offlineProvider.cacheSnapshot(_cashCategoriesCacheKey,
+            jsonEncode({'categories': categories.map(_cashCategoryToJson).toList()})));
+        unawaited(offlineProvider.cacheSnapshot(
+          _transactionsCacheKey,
+          jsonEncode({
+            'transactions': transactions.map(_cashTransactionToJson).toList(),
+            'total': total,
+          }),
+        ));
+
         setState(() {
-          _categories = categoriesResponse.data ?? [];
-          _transactions = transactionsResponse.data?.transactions ?? [];
-          _total = transactionsResponse.data?.total ?? 0;
+          _categories = categories;
+          _transactions = transactions;
+          _total = total;
 
           // Calculate totals per category
           _categoryTotals.clear();
@@ -85,19 +135,61 @@ class _CashBasisScreenState extends State<CashBasisScreen>
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = categoriesResponse.message ?? transactionsResponse.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = categoriesResponse.message ?? transactionsResponse.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load data: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached transactions snapshot existed and was loaded
+  /// (categories are best-effort; the transactions list is the point).
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final categoriesJson = await offlineProvider.getSnapshot(_cashCategoriesCacheKey);
+    final transactionsJson = await offlineProvider.getSnapshot(_transactionsCacheKey);
+    if (transactionsJson == null) return false;
+
+    final categoriesData = categoriesJson == null
+        ? <String, dynamic>{}
+        : jsonDecode(categoriesJson) as Map<String, dynamic>;
+    final transactionsData = jsonDecode(transactionsJson) as Map<String, dynamic>;
+
+    if (!mounted) return true;
+    setState(() {
+      _categories = (categoriesData['categories'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(CashBasisCategory.fromJson)
+              .toList() ??
+          [];
+      _transactions = (transactionsData['transactions'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(CashBasisTransaction.fromJson)
+              .toList() ??
+          [];
+      _total = (transactionsData['total'] as num?)?.toDouble() ?? 0;
+
+      _categoryTotals.clear();
+      for (var transaction in _transactions) {
+        _categoryTotals[transaction.cashBasisId] =
+            (_categoryTotals[transaction.cashBasisId] ?? 0) + transaction.amount;
+      }
+
+      _isLoading = false;
+      _error = null;
+    });
+    return true;
   }
 
   Future<void> _showAddCategoryDialog() async {

@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/lipa_namba.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
@@ -10,6 +14,16 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+const String _feesCacheKey = 'lipa_namba_fees';
+
+/// Mirrors LipaNambaFeeTier.fromJson()'s keys.
+Map<String, dynamic> _feeTierToJson(LipaNambaFeeTier f) => {
+      'id': f.id,
+      'min_amount': f.minAmount,
+      'max_amount': f.maxAmount,
+      'fee': f.fee,
+    };
 
 class LipaNambaFeesScreen extends StatefulWidget {
   const LipaNambaFeesScreen({super.key});
@@ -37,20 +51,60 @@ class _LipaNambaFeesScreenState extends State<LipaNambaFeesScreen> {
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load fees.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLipaNambaFees();
 
     if (!mounted) return;
     if (response.isSuccess) {
+      final fees = response.data ?? [];
+      unawaited(offlineProvider.cacheSnapshot(
+          _feesCacheKey, jsonEncode({'fees': fees.map(_feeTierToJson).toList()})));
       setState(() {
-        _fees = response.data ?? [];
+        _fees = fees;
         _isLoading = false;
       });
     } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = response.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_feesCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _error = response.message;
+        _fees = (data['fees'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(LipaNambaFeeTier.fromJson)
+                .toList() ??
+            [];
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _showFeeDialog({LipaNambaFeeTier? existing}) async {

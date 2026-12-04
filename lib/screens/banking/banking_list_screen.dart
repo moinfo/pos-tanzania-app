@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +11,7 @@ import '../../utils/constants.dart';
 import 'package:intl/intl.dart';
 import '../../models/banking.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/permission_provider.dart';
@@ -67,24 +70,40 @@ class _BankingListScreenState extends State<BankingListScreen> {
     _loadBankings();
   }
 
+  String _cacheKey(int? locationId) =>
+      'banking_list_${DateFormat('yyyy-MM-dd').format(_startDate)}_${DateFormat('yyyy-MM-dd').format(_endDate)}_loc${locationId ?? 'all'}';
+
   Future<void> _loadBankings() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
+    final locationProvider = context.read<LocationProvider>();
+    final selectedLocationId = locationProvider.selectedLocation?.locationId;
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    final pending = offlineProvider.isInitialized
+        ? await offlineProvider.getUnsyncedBanking(
+            stockLocationId: selectedLocationId)
+        : <Map<String, dynamic>>[];
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId, pending);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _pendingBanking = pending;
+          _errorMessage = 'No internet connection. Connect to load banking transactions.';
+        });
+      }
+      return;
+    }
+
     try {
       final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
       final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
-
-      final locationProvider = context.read<LocationProvider>();
-      final selectedLocationId = locationProvider.selectedLocation?.locationId;
-
-      final offlineProvider = context.read<OfflineProvider>();
-      final pending = offlineProvider.isInitialized
-          ? await offlineProvider.getUnsyncedBanking(
-              stockLocationId: selectedLocationId)
-          : <Map<String, dynamic>>[];
 
       final response = await _apiService.getBankingList(
         startDate: startDateStr,
@@ -94,27 +113,57 @@ class _BankingListScreenState extends State<BankingListScreen> {
       );
 
       if (response.isSuccess && response.data != null) {
+        final bankings = response.data!;
+        bankings.sort((a, b) => b.date.compareTo(a.date));
+        unawaited(offlineProvider.cacheSnapshot(_cacheKey(selectedLocationId),
+            jsonEncode({'bankings': bankings.map((b) => b.toJson()).toList()})));
         setState(() {
-          _bankings = response.data!;
-          // Sort by date (newest first)
-          _bankings.sort((a, b) => b.date.compareTo(a.date));
+          _bankings = bankings;
           _pendingBanking = pending;
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider, selectedLocationId, pending);
+        if (!hadCache) {
+          setState(() {
+            _errorMessage =
+                response.message ?? 'Failed to load banking transactions';
+            _pendingBanking = pending;
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId, pending);
+      if (!hadCache) {
         setState(() {
-          _errorMessage =
-              response.message ?? 'Failed to load banking transactions';
-          _pendingBanking = pending;
+          _errorMessage = 'Error: $e';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, int? locationId,
+      List<Map<String, dynamic>> pending) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey(locationId));
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final bankings = (data['bankings'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(BankingListItem.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
       setState(() {
-        _errorMessage = 'Error: $e';
+        _bankings = bankings;
+        _pendingBanking = pending;
         _isLoading = false;
       });
     }
+    return true;
   }
 
   List<Widget> _buildPendingBankingCards(bool isDark) {

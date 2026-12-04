@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
 
@@ -64,6 +68,12 @@ class _BusinessIntelligenceScreenState
     await _load();
   }
 
+  // Each of the 4 BI widgets is cached under its own key, scoped to the
+  // current date range + location -- a different filter combo is simply
+  // "nothing cached yet" offline, never a stale result for the wrong filter.
+  String _cacheKey(String section) =>
+      'bi_${section}_${_sd}_${_ed}_loc${mounted ? context.read<LocationProvider>().selectedLocation?.locationId ?? 'all' : 'all'}';
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -73,6 +83,24 @@ class _BusinessIntelligenceScreenState
     final selectedLocationId = mounted
         ? context.read<LocationProvider>().selectedLocation?.locationId
         : null;
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final topItemsKey = _cacheKey('top_items');
+    final periodCmpKey = _cacheKey('period_cmp');
+    final slowMovingKey = _cacheKey('slow_moving');
+    final stockSuggKey = _cacheKey('stock_sugg');
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(
+          offlineProvider, topItemsKey, periodCmpKey, slowMovingKey, stockSuggKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'No internet connection. Connect to load business intelligence.';
+        });
+      }
+      return;
+    }
 
     final results = await Future.wait([
       _api.getBiTopItems(
@@ -95,18 +123,77 @@ class _BusinessIntelligenceScreenState
     ]);
 
     if (!mounted) return;
+
+    if (!results[0].isSuccess) {
+      // Online call failed (e.g. connectivity dropped mid-request) -- fall
+      // back to the cached snapshots before showing an error.
+      final hadCache = await _loadFromCache(
+          offlineProvider, topItemsKey, periodCmpKey, slowMovingKey, stockSuggKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _loading = false;
+          final msg = results[0].message;
+          _error = msg.isNotEmpty ? msg : 'Failed to load business intelligence';
+        });
+      }
+      return;
+    }
+
+    if (results[0].data != null) {
+      unawaited(offlineProvider.cacheSnapshot(topItemsKey, jsonEncode(results[0].data)));
+    }
+    if (results[1].data != null) {
+      unawaited(offlineProvider.cacheSnapshot(periodCmpKey, jsonEncode(results[1].data)));
+    }
+    if (results[2].data != null) {
+      unawaited(offlineProvider.cacheSnapshot(slowMovingKey, jsonEncode(results[2].data)));
+    }
+    if (results[3].data != null) {
+      unawaited(offlineProvider.cacheSnapshot(stockSuggKey, jsonEncode(results[3].data)));
+    }
+
     setState(() {
       _loading = false;
-      if (!results[0].isSuccess) {
-        final msg = results[0].message;
-        _error = msg.isNotEmpty ? msg : 'Failed to load business intelligence';
-        return;
-      }
       _topItems = results[0].data;
       _periodCmp = results[1].data;
       _slowMoving = results[2].data;
       _stockSugg = results[3].data;
     });
+  }
+
+  /// Returns true if the primary (top items) snapshot existed and was
+  /// loaded -- the other three are best-effort, same gating as the online
+  /// path above which only treats results[0] as the make-or-break call.
+  Future<bool> _loadFromCache(
+    OfflineProvider offlineProvider,
+    String topItemsKey,
+    String periodCmpKey,
+    String slowMovingKey,
+    String stockSuggKey,
+  ) async {
+    final topItemsJson = await offlineProvider.getSnapshot(topItemsKey);
+    if (topItemsJson == null) return false;
+
+    final periodCmpJson = await offlineProvider.getSnapshot(periodCmpKey);
+    final slowMovingJson = await offlineProvider.getSnapshot(slowMovingKey);
+    final stockSuggJson = await offlineProvider.getSnapshot(stockSuggKey);
+
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _topItems = jsonDecode(topItemsJson) as Map<String, dynamic>;
+        _periodCmp = periodCmpJson == null
+            ? null
+            : jsonDecode(periodCmpJson) as Map<String, dynamic>;
+        _slowMoving = slowMovingJson == null
+            ? null
+            : jsonDecode(slowMovingJson) as Map<String, dynamic>;
+        _stockSugg = stockSuggJson == null
+            ? null
+            : jsonDecode(stockSuggJson) as Map<String, dynamic>;
+      });
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

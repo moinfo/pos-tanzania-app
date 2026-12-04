@@ -57,6 +57,14 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
         final pendingCount = offline.pendingSyncCount;
         final failedCount = offline.failedSyncCount;
         final isSyncing = offline.isSyncing;
+        // The queue sync (sales/expenses/...) has no per-item total to show
+        // a percentage against, so it stays an indeterminate spinner; the
+        // master-data download (items/customers/...) does track progress
+        // (see syncMasterData()), so show that as an actual percentage --
+        // it's also the one that visibly takes a while after a fresh
+        // install or first login, which is what prompted this.
+        final isDownloadingMasterData = offline.isSyncingMasterData;
+        final masterDataProgress = offline.masterDataSyncProgress;
 
         return GestureDetector(
           onTap: widget.onTap ??
@@ -67,13 +75,25 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
               vertical: widget.compact ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              color: _getBackgroundColor(isOnline, isSyncing, failedCount),
+              color: _getBackgroundColor(isOnline,
+                  isSyncing || isDownloadingMasterData, failedCount),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isSyncing)
+                if (isDownloadingMasterData)
+                  SizedBox(
+                    width: widget.compact ? 14 : 16,
+                    height: widget.compact ? 14 : 16,
+                    child: CircularProgressIndicator(
+                      value: masterDataProgress,
+                      strokeWidth: 2,
+                      color: Colors.white,
+                      backgroundColor: Colors.white.withValues(alpha: 0.3),
+                    ),
+                  )
+                else if (isSyncing)
                   SizedBox(
                     width: widget.compact ? 14 : 16,
                     height: widget.compact ? 14 : 16,
@@ -88,11 +108,13 @@ class _OfflineIndicatorState extends State<OfflineIndicator> {
                     size: widget.compact ? 14 : 16,
                     color: Colors.white,
                   ),
-                if (!widget.compact) ...[
+                if (!widget.compact || isDownloadingMasterData) ...[
                   const SizedBox(width: 6),
                   Text(
-                    _getStatusText(
-                        isOnline, isSyncing, pendingCount, failedCount),
+                    isDownloadingMasterData
+                        ? '${(masterDataProgress * 100).round()}%'
+                        : _getStatusText(
+                            isOnline, isSyncing, pendingCount, failedCount),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: widget.compact ? 11 : 12,

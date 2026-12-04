@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/contract.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
@@ -33,20 +37,71 @@ class _ContractDashboardScreenState extends State<ContractDashboardScreen> {
     _load();
   }
 
+  // Same cache key as ContractsScreen -- both wrap `GET contracts` with no
+  // extra filters, so there is one tenant-wide cached list to share.
+  static const String _cacheKey = 'contracts_list';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
-    final result = await _apiService.getContracts();
-    setState(() {
-      _isLoading = false;
-      if (result.isSuccess && result.data != null) {
-        _contracts = result.data;
-      } else {
-        _errorMessage = result.message;
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load contracts.';
+        });
       }
-    });
+      return;
+    }
+
+    final result = await _apiService.getContracts();
+    if (!mounted) return;
+
+    if (result.isSuccess && result.data != null) {
+      final contracts = result.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'contracts': contracts.map((c) => c.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _contracts = contracts;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = result.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final contracts = (data['contracts'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(Contract.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _contracts = contracts;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   void _openDetails(Contract contract) async {

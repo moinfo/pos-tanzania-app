@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/transaction.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../models/permission_model.dart';
@@ -11,6 +15,68 @@ import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
 import 'wakala_theme.dart';
+
+/// Mirrors WakalaReportItem.fromJson()'s keys.
+Map<String, dynamic> _reportItemToJson(WakalaReportItem i) =>
+    {'id': i.id, 'name': i.name, 'amount': i.amount};
+
+/// Mirrors WakalaReportSection.fromJson()'s keys.
+Map<String, dynamic> _reportSectionToJson(WakalaReportSection s) => {
+      'list': s.list.map(_reportItemToJson).toList(),
+      'total': s.total,
+    };
+
+/// Mirrors WakalaExpenseReportItem.fromJson()'s keys.
+Map<String, dynamic> _expenseReportItemToJson(WakalaExpenseReportItem i) => {
+      'id': i.id,
+      'description': i.description,
+      'amount': i.amount,
+      'date': i.date,
+    };
+
+/// Mirrors WakalaExpensesSection.fromJson()'s keys.
+Map<String, dynamic> _expensesSectionToJson(WakalaExpensesSection s) => {
+      'list': s.list.map(_expenseReportItemToJson).toList(),
+      'total': s.total,
+    };
+
+/// Mirrors CreditorDebtorItem.fromJson()'s keys.
+Map<String, dynamic> _creditorDebtorItemToJson(CreditorDebtorItem i) => {
+      'id': i.id,
+      'customer_name': i.customerName,
+      'description': i.description,
+      'amount': i.amount,
+      'date': i.date,
+    };
+
+/// Mirrors CreditorDebtorSection.fromJson()'s keys.
+Map<String, dynamic> _creditorDebtorSectionToJson(CreditorDebtorSection s) => {
+      'list': s.list.map(_creditorDebtorItemToJson).toList(),
+      'total': s.total,
+    };
+
+/// Mirrors WakalaReport.fromJson()'s keys.
+Map<String, dynamic> _wakalaReportToJson(WakalaReport r) => {
+      'start_date': r.startDate,
+      'end_date': r.endDate,
+      'sims': _reportSectionToJson(r.sims),
+      'bank_basis': _reportSectionToJson(r.bankBasis),
+      'cash_basis': _reportSectionToJson(r.cashBasis),
+      'wakala_expenses': _expensesSectionToJson(r.wakalaExpenses),
+      'float': r.float,
+      'total_deposited': r.totalDeposited,
+      'total_withdrawn': r.totalWithdrawn,
+      'opening_balance': r.openingBalance,
+      'closing_balance': r.closingBalance,
+      'net_total': r.netTotal,
+      'capital': r.capital,
+      'commission': r.commission,
+      'actual_capital': r.actualCapital,
+      'calculated_capital': r.calculatedCapital,
+      'gain_loss': r.gainLoss,
+      'creditors': _creditorDebtorSectionToJson(r.creditors),
+      'debtors': _creditorDebtorSectionToJson(r.debtors),
+    };
 
 class WakalaReportScreen extends StatefulWidget {
   const WakalaReportScreen({super.key});
@@ -34,11 +100,29 @@ class _WakalaReportScreenState extends State<WakalaReportScreen> {
     _loadReport();
   }
 
+  String get _cacheKey =>
+      'wakala_report_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadReport() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load the report.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
@@ -49,25 +133,48 @@ class _WakalaReportScreenState extends State<WakalaReportScreen> {
         endDate: endDateStr,
       );
 
-      if (response.isSuccess && mounted) {
+      if (response.isSuccess && response.data != null && mounted) {
+        final report = response.data!;
+        unawaited(offlineProvider.cacheSnapshot(
+            _cacheKey, jsonEncode(_wakalaReportToJson(report))));
         setState(() {
-          _report = response.data;
+          _report = report;
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = response.message;
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = response.message;
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load report: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _report = WakalaReport.fromJson(data);
+        _error = null;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   @override

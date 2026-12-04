@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -6,7 +8,9 @@ import '../services/pdf_service.dart';
 import '../models/suspended_summary.dart';
 import '../models/stock_location.dart';
 import '../models/item_comment.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
 import '../widgets/skeleton_loader.dart';
@@ -67,12 +71,16 @@ class _SuspendedSummaryScreenState extends State<SuspendedSummaryScreen> {
     });
   }
 
+  String _cacheKey(int locationId) => 'suspended_summary_$locationId';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
     final locationProvider = context.read<LocationProvider>();
     final locationId = locationProvider.selectedLocation?.locationId;
 
@@ -84,23 +92,57 @@ class _SuspendedSummaryScreenState extends State<SuspendedSummaryScreen> {
       return;
     }
 
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, locationId);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'No internet connection. Connect to load this data.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getSuspendedSummary(locationId: locationId);
 
     if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey(locationId), jsonEncode(data.toJson())));
       setState(() {
-        _items = response.data!.items;
-        _totals = response.data!.totals;
+        _items = data.items;
+        _totals = data.totals;
         _isLoading = false;
       });
       _filterItems();
-      // Load comments for all items
+      // Load comments for all items -- stays online-only, comments aren't cached.
       _loadAllComments();
     } else {
-      setState(() {
-        _isLoading = false;
-        _error = response.message;
-      });
+      final hadCache = await _loadFromCache(offlineProvider, locationId);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = response.message;
+        });
+      }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, int locationId) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey(locationId));
+    if (cachedJson == null) return false;
+
+    final data = SuspendedSummaryResponse.fromJson(jsonDecode(cachedJson));
+    if (mounted) {
+      setState(() {
+        _items = data.items;
+        _totals = data.totals;
+        _isLoading = false;
+        _error = null;
+      });
+      _filterItems();
+    }
+    return true;
   }
 
   Future<void> _loadAllComments() async {

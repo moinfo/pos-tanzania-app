@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,7 +8,39 @@ import '../models/receiving_approval.dart';
 import '../models/permission_model.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
+
+const _kReceivingApprovalsCacheKey = 'receiving_approvals';
+
+List<Map<String, dynamic>> _receivingApprovalsToJson(
+        List<ReceivingApproval> requests) =>
+    requests
+        .map((r) => {
+              'request_id': r.requestId,
+              'source': r.source,
+              'status': r.status,
+              'mode': r.mode,
+              'supplier_id': r.supplierId,
+              'supplier_name': r.supplierName,
+              'payment_type': r.paymentType,
+              'reference': r.reference,
+              'comment': r.comment,
+              'items': r.items
+                  .map((line) => {
+                        'item_id': line.itemId,
+                        'item_name': line.itemName,
+                        'quantity': line.quantity,
+                        'cost_price': line.costPrice,
+                        'total': line.total,
+                      })
+                  .toList(),
+              'total': r.total,
+              'requested_by': r.requestedBy,
+              'created_at': r.createdAt,
+            })
+        .toList();
 
 /// Review queue for receivings queued by the tenant's opt-in "require
 /// approval for receivings" setting. Unlike Credit Sale Approvals, nothing
@@ -49,18 +83,60 @@ class _ReceivingApprovalsScreenState extends State<ReceivingApprovalsScreen> {
       _selectedIds.clear();
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load approvals.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getPendingReceivingApprovals();
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        _kReceivingApprovalsCacheKey,
+        jsonEncode(_receivingApprovalsToJson(response.data!)),
+      ));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _requests = response.data!;
+        });
+      }
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson =
+        await offlineProvider.getSnapshot(_kReceivingApprovalsCacheKey);
+    if (cachedJson == null) return false;
+
+    final rows = (jsonDecode(cachedJson) as List)
+        .map((r) => ReceivingApproval.fromJson(r as Map<String, dynamic>))
+        .toList();
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _requests = response.data!;
-        } else {
-          _errorMessage = response.message;
-        }
+        _requests = rows;
       });
     }
+    return true;
   }
 
   String _formatDate(String dateStr) {

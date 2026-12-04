@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../models/api_response.dart';
 import '../models/app_notification.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
 
@@ -36,11 +40,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _load();
   }
 
+  static const String _cacheKey = 'notifications';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load notifications.';
+        });
+      }
+      return;
+    }
 
     // Own account + every linked account's notifications, merged into one
     // timeline -- a linked business's requests (e.g. an approval waiting
@@ -58,10 +78,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         results[1] as ApiResponse<LinkedNotificationSummary>;
 
     if (!ownResponse.isSuccess || ownResponse.data == null) {
-      setState(() {
-        _isLoading = false;
-        _errorMessage = ownResponse.message;
-      });
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = ownResponse.message;
+        });
+      }
       return;
     }
 
@@ -75,11 +98,40 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     merged.sort((a, b) => (b.createdAt ?? '').compareTo(a.createdAt ?? ''));
 
+    unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode({
+      'notifications': merged.map((n) => n.toJson()).toList(),
+      'unread': unread,
+    })));
+
     setState(() {
       _isLoading = false;
       _notifications = merged;
       _unread = unread;
     });
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Marking
+  /// read still needs connectivity -- this only lets the timeline be
+  /// viewed offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final notifications = (data['notifications'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(AppNotification.fromCachedJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _notifications = notifications;
+        _unread = data['unread'] as int? ?? 0;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _markAllRead() async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -73,10 +74,16 @@ void main() async {
   // Initialize currentClient before any providers are created so that
   // getToken()'s client-ID check works correctly on app restart.
   await ApiService.getCurrentClient();
-  // Before the first frame: a notification that launched the app has to be
-  // readable at startup, and getInitialMessage() only returns it once.
-  await PushService.instance.initialise(onTap: handlePushTap);
   runApp(const MyApp());
+  // Firebase + local-notification setup (Firebase.initializeApp(), channel
+  // creation, ...) can take a visible beat on a slow device or first-ever
+  // launch -- blocking runApp() on it made every ordinary icon-tap open
+  // wait behind it just to cover the rarer case of a cold start triggered
+  // by tapping a notification. handlePushTap() already defers via
+  // addPostFrameCallback and no-ops if the navigator isn't mounted yet, so
+  // running this after runApp() instead only delays that one case by
+  // however long this takes, instead of delaying every launch by it.
+  unawaited(PushService.instance.initialise(onTap: handlePushTap));
 }
 
 class MyApp extends StatelessWidget {

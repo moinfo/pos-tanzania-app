@@ -8,6 +8,8 @@ import '../models/sale.dart';
 import '../models/receiving.dart';
 import '../models/expense.dart';
 import '../models/banking.dart';
+import '../models/credit.dart';
+import '../models/customer_card.dart';
 import 'connectivity_provider.dart';
 
 /// Provider to manage offline functionality and data synchronization
@@ -231,7 +233,15 @@ class OfflineProvider extends ChangeNotifier {
 
       final shouldSync = await _shouldSyncMasterData();
       if (shouldSync) {
-        await syncMasterData();
+        // Not awaited, same as the queue/history syncs above and below --
+        // this one downloads the whole catalogue (items in pages of 100,
+        // plus customers/suppliers/...), which is the slow part. Awaiting
+        // it here blocked initialize() itself, which SplashScreen in turn
+        // awaits before it will navigate past the splash -- so every cold
+        // start sat on a plain spinner for the full download instead of
+        // reaching Login/Dashboard immediately and showing real progress
+        // there via OfflineIndicator's masterDataSyncProgress.
+        unawaited(syncMasterData());
       } else {
         debugPrint('OfflineProvider: Master data is fresh, skipping sync');
       }
@@ -242,6 +252,8 @@ class OfflineProvider extends ChangeNotifier {
       // matter how much history exists by then.
       unawaited(syncSalesHistory());
       unawaited(syncReceivingsHistory());
+      unawaited(syncExpensesHistory());
+      unawaited(syncNfcCards());
     }
   }
 
@@ -349,15 +361,270 @@ class OfflineProvider extends ChangeNotifier {
     }
   }
 
+  /// Same incremental shape as syncSalesHistory(), for Expenses History.
+  /// getExpenses() returns typed Expense objects (not raw JSON), so each
+  /// page is flattened to the cache's columns here rather than cast.
+  Future<void> syncExpensesHistory() async {
+    if (!_isInitialized ||
+        _databaseService == null ||
+        !_connectivityProvider.isOnline) return;
+
+    try {
+      final latest = await _databaseService!.getLatestCachedExpenseDate();
+      final startDate = latest == null
+          ? '2000-01-01'
+          : DateTime.parse(latest)
+              .subtract(const Duration(days: 1))
+              .toIso8601String()
+              .substring(0, 10);
+      final endDate = DateTime.now().toIso8601String().substring(0, 10);
+
+      const pageSize = 50;
+      const maxPages = 500;
+      var offset = 0;
+      for (var page = 0; page < maxPages; page++) {
+        final response = await _apiService.getExpenses(
+          startDate: startDate,
+          endDate: endDate,
+          limit: pageSize,
+          offset: offset,
+        );
+        if (!response.isSuccess || response.data == null) break;
+
+        final expenses = response.data!;
+        if (expenses.isEmpty) break;
+
+        final rows = expenses
+            .map((e) => {
+                  'expense_id': e.expenseId,
+                  'date': e.date,
+                  'amount': e.amount,
+                  'tax_amount': e.taxAmount,
+                  'payment_type': e.paymentType,
+                  'description': e.description,
+                  'category_id': e.category?.id,
+                  'category_name': e.category?.name,
+                  'supervisor_id': e.supervisor?.id,
+                  'supervisor_name': e.supervisor?.name,
+                  'stock_location_id': e.location?.id,
+                })
+            .toList();
+
+        await _databaseService!.upsertExpensesHistory(rows);
+        debugPrint(
+            'OfflineProvider: Cached ${rows.length} expenses history rows (offset $offset)');
+
+        if (expenses.length < pageSize) break;
+        offset += pageSize;
+      }
+    } catch (e) {
+      debugPrint('OfflineProvider: syncExpensesHistory failed - $e');
+    }
+  }
+
+  /// Read cached expenses back as Expense objects, same shape the live API
+  /// returns -- the nested category/supervisor/location objects only carry
+  /// id+name, matching what expenses_screen.dart's list view actually reads.
+  Future<List<Expense>> getOfflineExpensesHistory({
+    String? startDate,
+    String? endDate,
+    int? locationId,
+  }) async {
+    if (_databaseService == null) return [];
+
+    final rows = await _databaseService!.getCachedExpensesHistory(
+      startDate: startDate,
+      endDate: endDate,
+      locationId: locationId,
+    );
+
+    return rows.map((row) {
+      return Expense(
+        expenseId: row['expense_id'] as int,
+        date: row['date'] as String,
+        amount: (row['amount'] as num?)?.toDouble() ?? 0,
+        taxAmount: (row['tax_amount'] as num?)?.toDouble() ?? 0,
+        paymentType: row['payment_type'] as String? ?? '',
+        description: row['description'] as String? ?? '',
+        category: row['category_id'] != null
+            ? ExpenseCategory.fromJson({
+                'id': row['category_id'],
+                'name': row['category_name'],
+              })
+            : null,
+        supervisor: row['supervisor_id'] != null
+            ? ExpenseSupervisor.fromJson({
+                'id': row['supervisor_id'],
+                'name': row['supervisor_name'],
+              })
+            : null,
+      );
+    }).toList();
+  }
+
+  /// Pull every NFC card (same shape nfc_cards_screen.dart's list shows)
+  /// into the offline cache. Full-replace, same reasoning as syncing
+  /// supervisor credits -- this is the complete list every time.
+  Future<void> syncNfcCards() async {
+    if (!_isInitialized ||
+        _databaseService == null ||
+        !_connectivityProvider.isOnline) return;
+
+    try {
+      final allCards = <CustomerCard>[];
+      const pageSize = 100;
+      const maxPages = 100;
+      var offset = 0;
+      for (var page = 0; page < maxPages; page++) {
+        final response =
+            await _apiService.getAllCustomerCards(limit: pageSize, offset: offset);
+        if (!response.isSuccess || response.data == null) break;
+
+        final cards = response.data!;
+        if (cards.isEmpty) break;
+        allCards.addAll(cards);
+
+        if (cards.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      final rows = allCards
+          .map((c) => {
+                'id': c.id,
+                'customer_id': c.customerId,
+                'card_uid': c.cardUid,
+                'card_type': c.cardType,
+                'is_active': c.isActive,
+                'customer_name': c.customerName,
+                'customer_phone': c.customerPhone,
+                'company_name': c.companyName,
+                'balance': c.balance,
+                'total_deposited': c.totalDeposited,
+                'total_spent': c.totalSpent,
+              })
+          .toList();
+
+      await _databaseService!.replaceNfcCards(rows);
+      await _databaseService!.updateLastSyncTimestamp('nfc_cards');
+    } catch (e) {
+      debugPrint('OfflineProvider: syncNfcCards failed - $e');
+    }
+  }
+
+  /// Read cached NFC cards back as CustomerCard objects.
+  Future<List<CustomerCard>> getOfflineNfcCards() async {
+    if (_databaseService == null) return [];
+
+    final rows = await _databaseService!.getCachedNfcCards();
+    return rows
+        .map((row) => CustomerCard(
+              id: row['id'] as int?,
+              customerId: row['customer_id'] as int,
+              cardUid: row['card_uid'] as String? ?? '',
+              cardType: row['card_type'] as String? ?? 'nfc',
+              isActive: (row['is_active'] as int?) == 1,
+              customerName: row['customer_name'] as String?,
+              customerPhone: row['customer_phone'] as String?,
+              companyName: row['company_name'] as String?,
+              balance: (row['balance'] as num?)?.toDouble() ?? 0,
+              totalDeposited: (row['total_deposited'] as num?)?.toDouble() ?? 0,
+              totalSpent: (row['total_spent'] as num?)?.toDouble() ?? 0,
+            ))
+        .toList();
+  }
+
+  /// Cache one supervisor's customer-credit rows after a successful online
+  /// load -- unlike the other caches above, this one is populated on-demand
+  /// by the screen itself rather than a background sync, since which
+  /// supervisors get drilled into varies per user and isn't worth
+  /// pre-fetching for all of them in syncMasterData().
+  Future<void> cacheSupervisorCustomerCredits(
+      int supervisorId, List<CustomerCredit> customers) async {
+    if (_databaseService == null) return;
+
+    final rows = customers
+        .map((c) => {
+              'customer_id': c.customerId,
+              'first_name': c.firstName,
+              'last_name': c.lastName,
+              'phone': c.phone,
+              'credit': c.credit,
+              'debit': c.debit,
+              'balance': c.balance,
+            })
+        .toList();
+
+    await _databaseService!.replaceSupervisorCustomerCredits(supervisorId, rows);
+  }
+
+  /// Read one supervisor's customer-credit rows from the offline cache,
+  /// rebuilding the same response shape the live API returns.
+  Future<SupervisorCustomersResponse> getOfflineSupervisorCustomerCredits(
+    int supervisorId, {
+    required String supervisorName,
+  }) async {
+    if (_databaseService == null) {
+      return SupervisorCustomersResponse(
+        supervisorId: supervisorId,
+        supervisorName: supervisorName,
+        customers: [],
+        summary: CustomerCreditsSummary(
+            totalCredit: 0, totalDebit: 0, totalBalance: 0, customerCount: 0),
+      );
+    }
+
+    final rows =
+        await _databaseService!.getCachedSupervisorCustomerCredits(supervisorId);
+    final customers = rows
+        .map((row) => CustomerCredit(
+              customerId: row['customer_id'] as int,
+              firstName: row['first_name'] as String? ?? '',
+              lastName: row['last_name'] as String? ?? '',
+              phone: row['phone'] as String? ?? '',
+              credit: (row['credit'] as num?)?.toDouble() ?? 0,
+              debit: (row['debit'] as num?)?.toDouble() ?? 0,
+              balance: (row['balance'] as num?)?.toDouble() ?? 0,
+            ))
+        .toList();
+
+    final totalCredit = customers.fold<double>(0, (sum, c) => sum + c.credit);
+    final totalDebit = customers.fold<double>(0, (sum, c) => sum + c.debit);
+    final totalBalance = customers.fold<double>(0, (sum, c) => sum + c.balance);
+
+    return SupervisorCustomersResponse(
+      supervisorId: supervisorId,
+      supervisorName: supervisorName,
+      customers: customers,
+      summary: CustomerCreditsSummary(
+        totalCredit: totalCredit,
+        totalDebit: totalDebit,
+        totalBalance: totalBalance,
+        customerCount: customers.length,
+      ),
+    );
+  }
+
   /// Check if master data needs syncing (older than 24 hours or never synced)
+  ///
+  /// Checks 'items' and 'customers' specifically, not just one -- each
+  /// _sync*() step only records its own timestamp once its API call
+  /// actually succeeds, and syncMasterData() runs them in sequence, so
+  /// losing connectivity partway through (a real case hit during testing:
+  /// WiFi dropped right after suppliers/categories synced but before
+  /// items/customers got their turn) leaves some tables fresh and others
+  /// never-synced. Checking only 'items' missed that -- the one that
+  /// happened to go first, or already succeeded from an earlier run,
+  /// masked the others still being empty.
   Future<bool> _shouldSyncMasterData() async {
     if (_databaseService == null) return true;
 
     try {
       final lastSync = await _databaseService!.getLastSyncTimestamp('items');
-      if (lastSync == null) {
+      final lastCustomerSync =
+          await _databaseService!.getLastSyncTimestamp('customers');
+      if (lastSync == null || lastCustomerSync == null) {
         debugPrint('OfflineProvider: No previous sync found, will sync');
-        return true; // Never synced
+        return true; // Never synced (or only partially synced)
       }
 
       final lastSyncTime = DateTime.parse(lastSync);
@@ -384,6 +651,19 @@ class OfflineProvider extends ChangeNotifier {
       // cached, not a full re-pull (see syncSalesHistory()'s own doc).
       syncSalesHistory();
       syncReceivingsHistory();
+      syncExpensesHistory();
+      syncNfcCards();
+      // Master data (items/customers/suppliers/...) was previously only
+      // ever refreshed inside initialize()'s own online check -- an app
+      // that launches offline (common: no signal at open, regained later)
+      // would go a full session, or until the next cold start while online,
+      // without ever pulling it. _shouldSyncMasterData() keeps this cheap
+      // (first-time or >24h stale only), same gate initialize() uses.
+      _shouldSyncMasterData().then((shouldSync) {
+        if (shouldSync) {
+          syncMasterData();
+        }
+      });
     }
 
     notifyListeners();
@@ -501,6 +781,12 @@ class OfflineProvider extends ChangeNotifier {
       _masterDataSyncProgress = 0.9;
       notifyListeners();
       await _syncQuantityOffers();
+
+      // Sync supervisor credits (Credits/Supervisor Credits screen)
+      _masterDataSyncStatus = 'Syncing credits...';
+      _masterDataSyncProgress = 0.95;
+      notifyListeners();
+      await _syncSupervisorCredits();
 
       _masterDataSyncStatus = 'Sync complete';
       _masterDataSyncProgress = 1.0;
@@ -688,6 +974,102 @@ class OfflineProvider extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('OfflineProvider: Failed to sync suppliers - $e');
+    }
+  }
+
+  /// Sync supervisor credits (tenant-wide, not location-filtered -- the
+  /// Credits screen itself applies the Leruma single-location filter
+  /// client-side via getOfflineSupervisorCredits()).
+  Future<void> _syncSupervisorCredits() async {
+    try {
+      final response = await _apiService.getSupervisorCredits();
+      if (response.isSuccess && response.data != null) {
+        final supervisors = response.data!.supervisors
+            .map((s) => {
+                  'supervisor_id': s.supervisorId,
+                  'name': s.name,
+                  'phone': s.phone,
+                  'credit': s.credit,
+                  'debit': s.debit,
+                  'balance': s.balance,
+                })
+            .toList();
+
+        await _databaseService!.replaceSupervisorCredits(supervisors);
+        await _databaseService!.updateLastSyncTimestamp('supervisor_credits');
+      }
+    } catch (e) {
+      debugPrint('OfflineProvider: Failed to sync supervisor credits - $e');
+    }
+  }
+
+  /// Read supervisor credits from the offline cache, rebuilding the same
+  /// response shape the live API returns (summary computed client-side
+  /// from the cached rows rather than stored separately, so it can't drift).
+  Future<SupervisorCreditsResponse> getOfflineSupervisorCredits() async {
+    if (_databaseService == null) {
+      return SupervisorCreditsResponse(
+        supervisors: [],
+        summary: CreditsSummary(
+            totalCredit: 0, totalDebit: 0, totalBalance: 0, supervisorCount: 0),
+      );
+    }
+
+    final rows = await _databaseService!.getCachedSupervisorCredits();
+    final supervisors = rows
+        .map((row) => SupervisorCredit(
+              supervisorId: row['supervisor_id'] as int,
+              name: row['name'] as String? ?? '',
+              phone: row['phone'] as String? ?? '',
+              credit: (row['credit'] as num?)?.toDouble() ?? 0,
+              debit: (row['debit'] as num?)?.toDouble() ?? 0,
+              balance: (row['balance'] as num?)?.toDouble() ?? 0,
+            ))
+        .toList();
+
+    final totalCredit = supervisors.fold<double>(0, (sum, s) => sum + s.credit);
+    final totalDebit = supervisors.fold<double>(0, (sum, s) => sum + s.debit);
+    final totalBalance = supervisors.fold<double>(0, (sum, s) => sum + s.balance);
+
+    return SupervisorCreditsResponse(
+      supervisors: supervisors,
+      summary: CreditsSummary(
+        totalCredit: totalCredit,
+        totalDebit: totalDebit,
+        totalBalance: totalBalance,
+        supervisorCount: supervisors.length,
+      ),
+    );
+  }
+
+  /// Cache a read-only JSON snapshot under its own key -- for Approvals
+  /// queues and parametric Reports/BI screens, whose shapes vary too much
+  /// (nested line items, dynamic filters, {requests, total} wrappers) for
+  /// one typed table each. The caller encodes/decodes its own model; this
+  /// is just where the resulting text is written, same spirit as
+  /// replaceSupervisorCredits() but for the general case. Called from the
+  /// screen itself right after a successful online fetch (not a periodic
+  /// background sync), so the cache is always exactly what that screen
+  /// last actually showed -- appropriate for data that changes far more
+  /// often than items/customers/etc.
+  Future<void> cacheSnapshot(String cacheKey, String responseJson) async {
+    if (_databaseService == null) return;
+    try {
+      await _databaseService!.saveSnapshot(cacheKey, responseJson);
+    } catch (e) {
+      debugPrint('OfflineProvider: Failed to cache snapshot ($cacheKey) - $e');
+    }
+  }
+
+  /// Raw JSON text last cached under this key, or null if there's nothing
+  /// to fall back to yet (e.g. this screen has never been opened online).
+  Future<String?> getSnapshot(String cacheKey) async {
+    if (_databaseService == null) return null;
+    try {
+      return await _databaseService!.getSnapshot(cacheKey);
+    } catch (e) {
+      debugPrint('OfflineProvider: Failed to read snapshot ($cacheKey) - $e');
+      return null;
     }
   }
 
@@ -942,6 +1324,45 @@ class OfflineProvider extends ChangeNotifier {
       return customers;
     } catch (e) {
       debugPrint('OfflineProvider: Error getting offline customers - $e');
+      return [];
+    }
+  }
+
+  /// Get expense categories from local database (for offline use)
+  Future<List<Map<String, dynamic>>> getOfflineExpenseCategories() async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return [];
+    }
+
+    try {
+      final categories = await _databaseService!.getExpenseCategories();
+      debugPrint(
+          '🏷️ Loaded ${categories.length} expense categories from offline database');
+      return categories;
+    } catch (e) {
+      debugPrint(
+          'OfflineProvider: Error getting offline expense categories - $e');
+      return [];
+    }
+  }
+
+  /// Get suppliers from local database (for offline use)
+  Future<List<Map<String, dynamic>>> getOfflineSuppliers({
+    String? search,
+  }) async {
+    if (_databaseService == null) {
+      debugPrint('OfflineProvider: Database not initialized');
+      return [];
+    }
+
+    try {
+      final suppliers = await _databaseService!.getSuppliers(search: search);
+      debugPrint(
+          '🚚 Loaded ${suppliers.length} suppliers from offline database');
+      return suppliers;
+    } catch (e) {
+      debugPrint('OfflineProvider: Error getting offline suppliers - $e');
       return [];
     }
   }

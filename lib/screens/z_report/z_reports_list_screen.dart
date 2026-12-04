@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../../models/zreport.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/location_provider.dart';
@@ -18,6 +22,22 @@ import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../pdf_viewer_screen.dart';
 import 'new_z_report_screen.dart';
+
+/// Mirrors ZReportListItem.fromJson()'s keys so a cached snapshot round-trips
+/// through the model exactly like a fresh API response would.
+Map<String, dynamic> _zReportToJson(ZReportListItem z) => {
+      'id': z.id,
+      'turnover': z.turnover,
+      'net': z.net,
+      'tax': z.tax,
+      'turnover_ex_sr': z.turnoverExSr,
+      'total': z.total,
+      'total_charges': z.totalCharges,
+      'date': z.date,
+      'stock_location_id': z.stockLocationId,
+      'location_name': z.locationName,
+      'pic_file': z.picFile,
+    };
 
 class ZReportsListScreen extends StatefulWidget {
   const ZReportsListScreen({super.key});
@@ -51,18 +71,35 @@ class _ZReportsListScreenState extends State<ZReportsListScreen> {
     _loadZReports();
   }
 
+  String _cacheKey(int? locationId) =>
+      'z_reports_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}_${locationId ?? 'all'}';
+
   Future<void> _loadZReports() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+    final locationProvider = context.read<LocationProvider>();
+    final selectedLocationId = locationProvider.selectedLocation?.locationId;
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load Z reports.';
+        });
+      }
+      return;
+    }
+
     try {
       final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
       final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
-
-      final locationProvider = context.read<LocationProvider>();
-      final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
       final response = await _apiService.getZReports(
         startDate: startDateStr,
@@ -72,24 +109,55 @@ class _ZReportsListScreenState extends State<ZReportsListScreen> {
       );
 
       if (response.isSuccess && response.data != null) {
+        final reports = response.data!;
+        reports.sort((a, b) => b.date.compareTo(a.date));
+        unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey(selectedLocationId),
+          jsonEncode({'reports': reports.map(_zReportToJson).toList()}),
+        ));
         setState(() {
-          _zReports = response.data!;
-          // Sort by date (newest first)
-          _zReports.sort((a, b) => b.date.compareTo(a.date));
+          _zReports = reports;
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+        if (!hadCache && mounted) {
+          setState(() {
+            _errorMessage = response.message ?? 'Failed to load Z reports';
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider, selectedLocationId);
+      if (!hadCache && mounted) {
         setState(() {
-          _errorMessage = response.message ?? 'Failed to load Z reports';
+          _errorMessage = 'Error: $e';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, int? locationId) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey(locationId));
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final reports = (data['reports'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ZReportListItem.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
       setState(() {
-        _errorMessage = 'Error: $e';
         _isLoading = false;
+        _zReports = reports;
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   Future<void> _onRefresh() async {

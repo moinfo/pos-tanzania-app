@@ -1,15 +1,36 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../models/credit.dart';
 import '../models/stock_location.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/app_bottom_navigation.dart';
 import '../widgets/glassmorphic_card.dart';
 import '../utils/constants.dart';
+
+/// Mirrors DailyDebtEntry.fromJson()'s keys so a cached snapshot round-trips
+/// through the model exactly like a fresh API response would.
+Map<String, dynamic> _debtEntryToJson(DailyDebtEntry d) => {
+      'id': d.id,
+      'date': d.date,
+      'customer_name': d.customerName,
+      'customer_id': d.customerId,
+      'amount': d.amount,
+      'supervisor_name': d.supervisorName,
+      'supervisor_id': d.supervisorId,
+      'location_name': d.locationName,
+      'employee_name': d.employeeName,
+      'employee_id': d.employeeId,
+      'description': d.description,
+      'payment_id': d.paymentId,
+    };
 
 class DailyDebtReportScreen extends StatefulWidget {
   const DailyDebtReportScreen({super.key});
@@ -46,11 +67,27 @@ class _DailyDebtReportScreenState extends State<DailyDebtReportScreen> {
     _loadReport();
   }
 
+  String get _cacheKey =>
+      'daily_debt_report_${_dateFormat.format(_startDate)}_${_dateFormat.format(_endDate)}';
+
   Future<void> _loadReport() async {
     setState(() { _isLoading = true; _errorMessage = null; });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
     final locationProvider = context.read<LocationProvider>();
     final isLeruma = ApiService.currentClient?.id == 'leruma';
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the report.';
+        });
+      }
+      return;
+    }
 
     List<int>? locationIds;
     if (isLeruma && locationProvider.selectedLocation != null) {
@@ -65,16 +102,51 @@ class _DailyDebtReportScreenState extends State<DailyDebtReportScreen> {
       locationIds: locationIds,
     );
 
+    if (!mounted) return;
+
+    if (response.isSuccess && response.data != null) {
+      final data = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({
+          'start_date': data.startDate,
+          'end_date': data.endDate,
+          'debts': data.debts.map(_debtEntryToJson).toList(),
+          'summary': {
+            'total_amount': data.summary.totalAmount,
+            'count': data.summary.count,
+          },
+        }),
+      ));
+      setState(() {
+        _isLoading = false;
+        _reportData = data;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message ?? 'Failed to load report';
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _reportData = response.data;
-        } else {
-          _errorMessage = response.message ?? 'Failed to load report';
-        }
+        _reportData = DailyDebtReportResponse.fromJson(data);
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   List<DailyDebtEntry> get _filteredDebts {

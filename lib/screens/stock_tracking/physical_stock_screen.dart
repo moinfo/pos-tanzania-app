@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -6,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../../models/permission_model.dart';
 import '../../models/physical_stock.dart';
 import '../../providers/permission_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
 import 'physical_stock_report_screen.dart';
@@ -95,11 +98,35 @@ class _PhysicalStockScreenState extends State<PhysicalStockScreen> {
       _error = null;
     });
 
+    // Read-only snapshot, keyed by location -- lets the counter at least
+    // browse this month's counts offline. Saving/updating/deferring still
+    // needs connectivity (each already fails gracefully with a per-row
+    // error + snackbar, see _autoSaveItem); queueing those writes offline
+    // isn't attempted here since the backend snapshots the system quantity
+    // on the FIRST save of the month per item/location/week -- an offline
+    // queue replayed later could easily snapshot against a system quantity
+    // that has since moved, silently corrupting the surplus/shortage math.
+    final cacheKey = 'physical_stock_loc${locationId ?? 'default'}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadDataFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load physical stock.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     final result = await _apiService.getPhysicalStock(locationId: locationId);
 
     if (!mounted) return;
 
     if (result.isSuccess && result.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(cacheKey, jsonEncode(result.data)));
       final data = PhysicalStockData.fromJson(result.data!);
       setState(() {
         _data = data;
@@ -109,11 +136,34 @@ class _PhysicalStockScreenState extends State<PhysicalStockScreen> {
       });
       _prefillControllers();
     } else {
+      final hadCache = await _loadDataFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = result.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadDataFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final data =
+        PhysicalStockData.fromJson(jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
       setState(() {
-        _error = result.message;
+        _data = data;
+        _selectedLocationId = data.locationId;
+        _activeWeek = data.currentWeek;
         _isLoading = false;
       });
+      _prefillControllers();
     }
+    return true;
   }
 
   /// Fill the qty inputs with the active week's saved counts.

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -8,7 +10,34 @@ import '../models/permission_model.dart';
 import '../providers/permission_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
+
+const _kItemApprovalsCacheKey = 'item_approvals';
+
+Map<String, dynamic> _diffToJson(ApprovalDiff d) => {
+      'field': d.field,
+      'before': d.before,
+      'after': d.after,
+      'changed': d.changed,
+    };
+
+List<Map<String, dynamic>> _itemApprovalsToJson(List<ItemApproval> requests) =>
+    requests
+        .map((r) => {
+              'request_id': r.requestId,
+              'change_type': r.changeType,
+              'item_id': r.itemId,
+              'item_name': r.itemName,
+              'status': r.status,
+              'requested_by': r.requestedBy,
+              'requester_name': r.requesterName,
+              'created_at': r.createdAt,
+              'field_diffs': r.fieldDiffs.map(_diffToJson).toList(),
+              'quantity_diffs': r.quantityDiffs.map(_diffToJson).toList(),
+            })
+        .toList();
 
 /// Review queue for item add/edit/inventory changes staged by employees who
 /// lack the `items_approve` grant. The list endpoint returns pending rows
@@ -50,18 +79,59 @@ class _ItemApprovalsScreenState extends State<ItemApprovalsScreen> {
       _selectedIds.clear();
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load item approvals.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getItemApprovals();
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        _kItemApprovalsCacheKey,
+        jsonEncode(_itemApprovalsToJson(response.data!.requests)),
+      ));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _requests = response.data!.requests;
+        });
+      }
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_kItemApprovalsCacheKey);
+    if (cachedJson == null) return false;
+
+    final rows = (jsonDecode(cachedJson) as List)
+        .map((r) => ItemApproval.fromJson(r as Map<String, dynamic>))
+        .toList();
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _requests = response.data!.requests;
-        } else {
-          _errorMessage = response.message;
-        }
+        _requests = rows;
       });
     }
+    return true;
   }
 
   String _formatDate(String? dateStr) {

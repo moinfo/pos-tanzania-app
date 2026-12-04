@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -6,12 +8,105 @@ import 'package:image_picker/image_picker.dart';
 import '../../models/api_response.dart';
 import '../../models/financial_banking.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/curved_bottom_navigation.dart';
 import '../../widgets/skeleton_loader.dart';
+
+/// Mirrors FinancialSummary.fromJson()'s keys.
+Map<String, dynamic> _summaryToJson(FinancialSummary s) => {
+      'total_balance': s.totalBalance,
+      'total_deposited': s.totalDeposited,
+      'pending_deposits': s.pendingDeposits,
+      'active_beneficiaries': s.activeBeneficiaries,
+      'deposit_percentage': s.depositPercentage,
+    };
+
+/// Mirrors DepositStatistics.fromJson()'s keys.
+Map<String, dynamic> _statisticsToJson(DepositStatistics s) => {
+      'total_transactions': s.totalTransactions,
+      'total_mismatches': s.totalMismatches,
+      'total_pending': s.totalPending,
+      'verified_count': s.verifiedCount,
+    };
+
+/// Mirrors FinancialDeposit.fromJson()'s keys.
+Map<String, dynamic> _depositToJson(FinancialDeposit d) => {
+      'id': d.id,
+      'deposit_date': d.depositDate,
+      'invoice_date': d.invoiceDate,
+      'reference_number': d.referenceNumber,
+      'amount': d.amount,
+      'payment_method': d.paymentMethod,
+      'beneficiary_name': d.beneficiaryName,
+      'bank_name': d.bankName,
+      'efd_name': d.efdName,
+      'supplier_name': d.supplierName,
+      'account_number': d.accountNumber,
+      'leruma_amount': d.lerumaAmount,
+      'leruma_reference': d.lerumaReference,
+      'leruma_date': d.lerumaDate,
+      'status': d.status,
+      'created_at': d.createdAt,
+    };
+
+/// Mirrors Efd.fromJson()'s keys.
+Map<String, dynamic> _efdToJson(Efd e) => {'id': e.id, 'name': e.name};
+
+/// Mirrors BeneficiaryBankAccount.fromJson()'s keys.
+Map<String, dynamic> _bankAccountToJson(BeneficiaryBankAccount a) => {
+      'bank_name': a.bankName,
+      'account_number': a.accountNumber,
+      'bank_id': a.bankId,
+      'beneficiary_account_id': a.beneficiaryAccountId,
+    };
+
+/// Mirrors BeneficiaryTarget.fromJson()'s keys.
+Map<String, dynamic> _targetToJson(BeneficiaryTarget t) => {
+      'efd_id': t.efdId,
+      'beneficiary_id': t.beneficiaryId,
+      'beneficiary_name': t.beneficiaryName,
+      'supplier_id': t.supplierId,
+      'supplier_name': t.supplierName,
+      'description': t.description,
+      'bank_accounts': t.bankAccounts.map(_bankAccountToJson).toList(),
+      'total_amount': t.totalAmount,
+      'deposited_amount': t.depositedAmount,
+      'remaining_amount': t.remainingAmount,
+      'progress_percentage': t.progressPercentage,
+    };
+
+/// Mirrors FinancialDashboard.fromJson()'s keys (filters nested, as the
+/// factory reads them).
+Map<String, dynamic> _dashboardToJson(FinancialDashboard d) => {
+      'summary': _summaryToJson(d.summary),
+      'statistics': _statisticsToJson(d.statistics),
+      'beneficiary_targets': d.beneficiaryTargets.map(_targetToJson).toList(),
+      'deposits': d.deposits.map(_depositToJson).toList(),
+      'efds': d.efds.map(_efdToJson).toList(),
+      'filters': {
+        'start_date': d.startDate,
+        'end_date': d.endDate,
+        'efd_id': d.efdId,
+      },
+    };
+
+/// Mirrors EfdAnalysisItem.fromJson()'s keys.
+Map<String, dynamic> _efdAnalysisItemToJson(EfdAnalysisItem i) => {
+      'efd_id': i.efdId,
+      'efd_name': i.efdName,
+      'total_amount': i.totalAmount,
+      'deposited_amount': i.depositedAmount,
+      'remaining_amount': i.remainingAmount,
+      'progress_percentage': i.progressPercentage,
+      'beneficiary_count': i.beneficiaryCount,
+      'status': i.status,
+      'status_class': i.statusClass,
+    };
 
 class FinancialBankingScreen extends StatefulWidget {
   const FinancialBankingScreen({super.key});
@@ -69,11 +164,29 @@ class _FinancialBankingScreenState extends State<FinancialBankingScreen> {
     _loadDashboard();
   }
 
+  String get _cacheKey =>
+      'financial_dashboard_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}_${_selectedEfdId ?? 'all'}';
+
   Future<void> _loadDashboard() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = 'No internet connection. Connect to load the dashboard.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
@@ -96,23 +209,59 @@ class _FinancialBankingScreenState extends State<FinancialBankingScreen> {
       final efdAnalysisResponse = results[1] as ApiResponse<List<EfdAnalysisItem>>;
 
       if (dashboardResponse.isSuccess && dashboardResponse.data != null) {
+        final dashboard = dashboardResponse.data!;
+        final efdAnalysis = efdAnalysisResponse.data;
+        unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey,
+          jsonEncode({
+            'dashboard': _dashboardToJson(dashboard),
+            'efd_analysis': efdAnalysis?.map(_efdAnalysisItemToJson).toList(),
+          }),
+        ));
         setState(() {
-          _dashboard = dashboardResponse.data;
-          _efdAnalysis = efdAnalysisResponse.data;
+          _dashboard = dashboard;
+          _efdAnalysis = efdAnalysis;
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _errorMessage = dashboardResponse.message ?? 'Failed to load dashboard';
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
-          _errorMessage = dashboardResponse.message ?? 'Failed to load dashboard';
+          _errorMessage = 'Error: $e';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _errorMessage = 'Error: $e';
+        _dashboard =
+            FinancialDashboard.fromJson(data['dashboard'] as Map<String, dynamic>);
+        _efdAnalysis = (data['efd_analysis'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(EfdAnalysisItem.fromJson)
+            .toList();
         _isLoading = false;
+        _errorMessage = null;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {

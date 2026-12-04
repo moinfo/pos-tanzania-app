@@ -33,6 +33,15 @@ class SuspendedSheetItem {
     if (value is int) return value.toDouble();
     return double.tryParse(value.toString()) ?? 0.0;
   }
+
+  Map<String, dynamic> toJson() => {
+        'item_id': itemId,
+        'item_name': itemName,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+        'discount': discount,
+        'line_total': lineTotal,
+      };
 }
 
 /// Model for suspended sale with items (for sheet display)
@@ -101,4 +110,17 @@ class SuspendedSheetSale {
   double get totalQuantity {
     return items.fold(0.0, (sum, item) => sum + item.quantity);
   }
+
+  Map<String, dynamic> toJson() => {
+        'sale_id': saleId,
+        'sale_time': saleTime,
+        'employee_id': employeeId,
+        'employee_name': employeeName,
+        'customer_id': customerId,
+        'customer_name': customerName,
+        'customer_phone': customerPhone,
+        'comment': comment,
+        'items': items.map((i) => i.toJson()).toList(),
+        'sale_total': saleTotal,
+      };
 }

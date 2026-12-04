@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,8 @@ import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/permission_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../models/permission_model.dart';
 import '../models/transaction.dart';
 import '../services/api_service.dart';
@@ -39,7 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
   double _expenses = 0;
   double _gainLoss = 0;
   double _profit = 0;
-  double _bankDifference = 0;
+  double _cashProfit = 0;
+  double _creditProfit = 0;
   double _totalUnpaid = 0;
   // Come & Save specific - sales breakdown
   double _cashSales = 0;
@@ -131,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadDashboardData() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -205,12 +211,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _transactionsDashboardData = null;
     }
 
-    // Get summary for selected date
-    final summaryResponse = await _apiService.getCashSubmitTodaySummary(
-      date: dateString,
-      locationId: selectedLocationId,
-    );
-
     // Get contracts for unpaid calculation
     final hasContracts =
         ApiService.currentClient?.features.hasContracts ?? false;
@@ -230,29 +230,77 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    if (summaryResponse.isSuccess) {
-      final summaryData = summaryResponse.data;
+    final cacheKey =
+        'home_dashboard_summary_${dateString}_loc${selectedLocationId ?? 'all'}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache =
+          await _applySadaSummaryCache(offlineProvider, cacheKey, totalUnpaid);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load the dashboard.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
+    // Get summary for selected date
+    final summaryResponse = await _apiService.getCashSubmitTodaySummary(
+      date: dateString,
+      locationId: selectedLocationId,
+    );
+
+    if (summaryResponse.isSuccess && summaryResponse.data != null) {
+      final summaryData = summaryResponse.data!;
+      unawaited(offlineProvider.cacheSnapshot(cacheKey, jsonEncode(summaryData)));
 
       setState(() {
-        _totalSales = (summaryData?['all_sales'] ?? 0).toDouble();
-        _expenses = (summaryData?['expenses'] ?? 0).toDouble();
-        _gainLoss = (summaryData?['gain_loss'] ?? 0).toDouble();
-        _profit = (summaryData?['profit'] ?? 0).toDouble();
-
-        final bankingAmount = (summaryData?['banking_amount'] ?? 0).toDouble();
-        final supplierBank =
-            (summaryData?['supplier_debit_bank'] ?? 0).toDouble();
-        _bankDifference = bankingAmount - supplierBank;
+        _totalSales = (summaryData['all_sales'] ?? 0).toDouble();
+        _expenses = (summaryData['expenses'] ?? 0).toDouble();
+        _gainLoss = (summaryData['gain_loss'] ?? 0).toDouble();
+        _profit = (summaryData['profit'] ?? 0).toDouble();
+        _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
+        _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
 
         _totalUnpaid = totalUnpaid;
         _isLoading = false;
       });
     } else {
+      final hadCache =
+          await _applySadaSummaryCache(offlineProvider, cacheKey, totalUnpaid);
+      if (!hadCache) {
+        setState(() {
+          _error = summaryResponse.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was applied.
+  Future<bool> _applySadaSummaryCache(OfflineProvider offlineProvider,
+      String cacheKey, double totalUnpaid) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final summaryData = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _error = summaryResponse.message;
+        _totalSales = (summaryData['all_sales'] ?? 0).toDouble();
+        _expenses = (summaryData['expenses'] ?? 0).toDouble();
+        _gainLoss = (summaryData['gain_loss'] ?? 0).toDouble();
+        _profit = (summaryData['profit'] ?? 0).toDouble();
+        _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
+        _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
+
+        _totalUnpaid = totalUnpaid;
         _isLoading = false;
       });
     }
+    return true;
   }
 
   /// Load dashboard for Come & Save (filtered by selected location)
@@ -309,41 +357,60 @@ class _HomeScreenState extends State<HomeScreen> {
       print(
           '📍 Loading sales dashboard for location: $selectedLocationId on $dateString');
 
+      final cacheKey =
+          'home_dashboard_summary_${dateString}_loc$selectedLocationId';
+      final connectivityProvider = context.read<ConnectivityProvider>();
+      final offlineProvider = context.read<OfflineProvider>();
+
+      if (!connectivityProvider.isOnline) {
+        final hadCache =
+            await _applyComeAndSaveSummaryCache(offlineProvider, cacheKey);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = 'No internet connection. Connect to load the dashboard.';
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+
       final summaryResponse = await _apiService.getCashSubmitTodaySummary(
         date: dateString,
         locationId: selectedLocationId,
       );
 
-      if (summaryResponse.isSuccess) {
-        final summaryData = summaryResponse.data;
+      if (summaryResponse.isSuccess && summaryResponse.data != null) {
+        final summaryData = summaryResponse.data!;
+        unawaited(
+            offlineProvider.cacheSnapshot(cacheKey, jsonEncode(summaryData)));
 
         setState(() {
           // Come & Save specific - sales breakdown
-          _cashSales = (summaryData?['cash_sales'] ?? 0).toDouble();
-          _customerCredit = (summaryData?['customer_credit'] ?? 0).toDouble();
-          _lipaNamba = (summaryData?['lipa_namba'] ?? 0).toDouble();
+          _cashSales = (summaryData['cash_sales'] ?? 0).toDouble();
+          _customerCredit = (summaryData['customer_credit'] ?? 0).toDouble();
+          _lipaNamba = (summaryData['lipa_namba'] ?? 0).toDouble();
 
           // Total Sales = Cash + Credit + LIPA NAMBA (all payment types)
           _totalSales = _cashSales + _customerCredit + _lipaNamba;
 
-          _expenses = (summaryData?['expenses'] ?? 0).toDouble();
-          _gainLoss = (summaryData?['gain_loss'] ?? 0).toDouble();
-          _profit = (summaryData?['profit'] ?? 0).toDouble();
-
-          final bankingAmount =
-              (summaryData?['banking_amount'] ?? 0).toDouble();
-          final supplierBank =
-              (summaryData?['supplier_debit_bank'] ?? 0).toDouble();
-          _bankDifference = bankingAmount - supplierBank;
+          _expenses = (summaryData['expenses'] ?? 0).toDouble();
+          _gainLoss = (summaryData['gain_loss'] ?? 0).toDouble();
+          _profit = (summaryData['profit'] ?? 0).toDouble();
+          _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
+          _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
 
           _totalUnpaid = 0; // Come & Save doesn't have contracts
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = summaryResponse.message;
-          _isLoading = false;
-        });
+        final hadCache =
+            await _applyComeAndSaveSummaryCache(offlineProvider, cacheKey);
+        if (!hadCache) {
+          setState(() {
+            _error = summaryResponse.message;
+            _isLoading = false;
+          });
+        }
       }
     } else {
       // No location - just finish loading (transactions dashboard will show if available)
@@ -351,6 +418,31 @@ class _HomeScreenState extends State<HomeScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was applied.
+  Future<bool> _applyComeAndSaveSummaryCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final summaryData = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _cashSales = (summaryData['cash_sales'] ?? 0).toDouble();
+        _customerCredit = (summaryData['customer_credit'] ?? 0).toDouble();
+        _lipaNamba = (summaryData['lipa_namba'] ?? 0).toDouble();
+        _totalSales = _cashSales + _customerCredit + _lipaNamba;
+        _expenses = (summaryData['expenses'] ?? 0).toDouble();
+        _gainLoss = (summaryData['gain_loss'] ?? 0).toDouble();
+        _profit = (summaryData['profit'] ?? 0).toDouble();
+        _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
+        _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
+        _totalUnpaid = 0;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   /// Load dashboard for Leruma (commission tracking focused)
@@ -733,7 +825,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 PermissionIds.cashSubmitProfit,
                                 _buildDashboardCard(
                                   title: 'Profit',
-                                  amount: _profit,
+                                  amount: _cashProfit,
                                   icon: Icons.trending_up,
                                   color: AppColors.brandPrimary,
                                   isDark: isDark,
@@ -756,18 +848,20 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ]),
                             const SizedBox(height: 12),
-                            // Row 3: Bank Difference & Contract Unpaid -- the
+                            // Row 3: Credit Profit & Contract Unpaid -- the
                             // latter uses the Contracts module grant itself
                             // (PermissionIds.contracts), not a cash_submit_*
                             // one, since its data comes from getContracts()
-                            // rather than the cash-submit summary.
+                            // rather than the cash-submit summary. This slot
+                            // used to show Bank Difference; repurposed to
+                            // Credit Profit per owner request.
                             _buildPermissionedRow([
                               MapEntry(
                                 PermissionIds.cashSubmitDifference,
                                 _buildDashboardCard(
-                                  title: 'Bank Difference',
-                                  amount: _bankDifference,
-                                  icon: Icons.account_balance,
+                                  title: 'Credit Profit',
+                                  amount: _creditProfit,
+                                  icon: Icons.credit_card,
                                   color: AppColors.info,
                                   isDark: isDark,
                                 ),

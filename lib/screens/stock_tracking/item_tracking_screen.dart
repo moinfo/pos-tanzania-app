@@ -1,14 +1,55 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock_tracking.dart';
 import '../../models/stock_location.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/database_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
+
+Map<String, dynamic> _itemTrackingDetailsToJson(ItemTrackingDetails d) => {
+      'id': d.id,
+      'name': d.name,
+      'item_number': d.itemNumber,
+      'category': d.category,
+      'cost_price': d.costPrice,
+      'unit_price': d.unitPrice,
+      'is_verified': d.isVerified,
+    };
+
+Map<String, dynamic> _itemTrackingBalancesToJson(ItemTrackingBalances b) => {
+      'opening': b.opening,
+      'closing': b.closing,
+      'available': b.available,
+    };
+
+Map<String, dynamic> _itemTransactionToJson(ItemTransaction t) => {
+      'date': t.date,
+      'employee': t.employee,
+      'in_quantity': t.inQuantity,
+      'out_quantity': t.outQuantity,
+      'balance': t.balance,
+      'event': t.event,
+      'customer_supplier': t.customerSupplier,
+    };
+
+Map<String, dynamic> _itemTrackingReportToJson(ItemTrackingReport r) => {
+      'item': _itemTrackingDetailsToJson(r.item),
+      'filters': {
+        'start_date': r.startDate,
+        'end_date': r.endDate,
+        'stock_location_id': r.stockLocationId,
+      },
+      'balances': _itemTrackingBalancesToJson(r.balances),
+      'transactions': r.transactions.map(_itemTransactionToJson).toList(),
+    };
 
 class ItemTrackingScreen extends StatefulWidget {
   const ItemTrackingScreen({super.key});
@@ -47,6 +88,13 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
   }
 
   Future<void> _loadLocations() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      await _loadLocationsFromCache();
+      return;
+    }
+
     final response = await _apiService.getStockTrackingLocations();
     if (response.isSuccess && response.data != null) {
       setState(() {
@@ -55,6 +103,27 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
           _selectedLocation = _locations.first;
         }
       });
+    } else {
+      await _loadLocationsFromCache();
+    }
+  }
+
+  /// Falls back to the tenant-wide stock_locations table OfflineProvider
+  /// keeps synced for other screens, same list as this screen's own
+  /// endpoint -- see stock_tracking_screen.dart's identical fallback.
+  Future<void> _loadLocationsFromCache() async {
+    try {
+      final rows = await DatabaseService.instance.getStockLocations();
+      if (rows.isEmpty || !mounted) return;
+
+      setState(() {
+        _locations = rows.map((row) => StockLocation.fromJson(row)).toList();
+        if (_locations.isNotEmpty) {
+          _selectedLocation = _locations.first;
+        }
+      });
+    } catch (_) {
+      // No cache either -- the location dropdown just stays empty.
     }
   }
 
@@ -63,6 +132,13 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
       _isLoadingItems = true;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      await _loadItemsFromCache(search);
+      return;
+    }
+
     final response = await _apiService.getStockItems(search: search, limit: 100);
     if (response.isSuccess && response.data != null) {
       setState(() {
@@ -70,9 +146,25 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
         _isLoadingItems = false;
       });
     } else {
-      setState(() {
-        _isLoadingItems = false;
-      });
+      await _loadItemsFromCache(search);
+    }
+  }
+
+  /// Falls back to the tenant-wide items catalogue every other screen's
+  /// item picker already reads offline from, rather than a bespoke cache
+  /// of its own -- same search semantics (name/item_number LIKE match).
+  Future<void> _loadItemsFromCache(String? search) async {
+    try {
+      final rows = await DatabaseService.instance
+          .getItemsWithQuantities(search: search, limit: 100);
+      if (mounted) {
+        setState(() {
+          _items = rows.map((row) => SimpleItem.fromJson(row)).toList();
+          _isLoadingItems = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingItems = false);
     }
   }
 
@@ -91,6 +183,21 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
 
     final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
+    final cacheKey = 'item_tracking_${_selectedItem!.itemId}_${startDateStr}_'
+        '${endDateStr}_loc${_selectedLocation!.locationId}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = 'No internet connection. Connect to load item tracking.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final response = await _apiService.getItemTracking(
       startDate: startDateStr,
@@ -100,16 +207,38 @@ class _ItemTrackingScreenState extends State<ItemTrackingScreen> {
     );
 
     if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+          cacheKey, jsonEncode(_itemTrackingReportToJson(response.data!))));
       setState(() {
         _report = response.data;
         _isLoading = false;
       });
     } else {
+      final hadCache = await _loadReportFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _errorMessage = response.message ?? 'Failed to load item tracking';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached report snapshot existed and was loaded.
+  Future<bool> _loadReportFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final report = ItemTrackingReport.fromJson(
+        jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
       setState(() {
-        _errorMessage = response.message ?? 'Failed to load item tracking';
+        _report = report;
         _isLoading = false;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {

@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../services/api_service.dart';
 import '../models/permission_model.dart';
 import '../utils/constants.dart';
@@ -65,21 +69,62 @@ class _TodaySummaryScreenState extends State<TodaySummaryScreen> {
       selectedLocationId = locationProvider.selectedLocation?.locationId;
     }
 
+    final cacheKey =
+        'today_summary_${dateStr}_loc${selectedLocationId ?? 'all'}';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _summaryData = null;
+          _errorMessage = 'No internet connection. Connect to load summary.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     final result = await _apiService.getCashSubmitTodaySummary(
       date: dateStr,
       locationId: selectedLocationId, // null for SADA, specific location for Come & Save
     );
 
-    setState(() {
-      if (result.isSuccess && result.data != null) {
+    if (result.isSuccess && result.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(cacheKey, jsonEncode(result.data)));
+      setState(() {
         _summaryData = result.data!;
         _errorMessage = null;
-      } else {
-        _summaryData = null;
-        _errorMessage = result.message ?? 'Failed to load summary';
+        _isLoading = false;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _summaryData = null;
+          _errorMessage = result.message ?? 'Failed to load summary';
+          _isLoading = false;
+        });
       }
-      _isLoading = false;
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _summaryData = data;
+        _errorMessage = null;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _selectDate() async {
@@ -407,6 +452,19 @@ class _TodaySummaryScreenState extends State<TodaySummaryScreen> {
       _buildSummaryRow('Customer Debit', _summaryData!['customer_debit'], isDark: isDark),
     );
 
+    // Debit Customer Cost / Profit -- same grant as Customer Debit above
+    // (web shows all three under the one cash_submit_debit_customer grant).
+    // Cost-first split of today's debt collections; their sum is always
+    // Customer Debit itself.
+    addRowIfPermitted(
+      PermissionIds.cashSubmitDebitCustomer,
+      _buildSummaryRow('Debit Customer Cost', _summaryData!['customer_debit_cost'], isDark: isDark),
+    );
+    addRowIfPermitted(
+      PermissionIds.cashSubmitDebitCustomer,
+      _buildSummaryRow('Debit Customer Profit', _summaryData!['customer_debit_profit'], isDark: isDark),
+    );
+
     // Supplier Debit Cash - requires cash_submit_debit_supplier_cash
     addRowIfPermitted(
       PermissionIds.cashSubmitDebitSupplierCash,
@@ -536,6 +594,29 @@ class _TodaySummaryScreenState extends State<TodaySummaryScreen> {
       _buildSummaryRow('Profit Submitted', _summaryData!['profit_submitted'], isDark: isDark),
     );
     rows.add(const Divider(height: 1));
+
+    // Cash Profit / Credit Profit -- same grant as Profit below (web groups
+    // these two columns with the Profit totals under cash_submit_profit).
+    // Either can go negative (an item sold below cost); red flags that the
+    // same way Gain/Loss does below, mirroring web's red loss-items cell.
+    addRowIfPermitted(
+      PermissionIds.cashSubmitProfit,
+      _buildSummaryRow(
+        'Cash Profit',
+        _summaryData!['cash_profit'],
+        color: _asNum(_summaryData!['cash_profit']) < 0 ? AppColors.error : null,
+        isDark: isDark,
+      ),
+    );
+    addRowIfPermitted(
+      PermissionIds.cashSubmitProfit,
+      _buildSummaryRow(
+        'Credit Profit',
+        _summaryData!['credit_profit'],
+        color: _asNum(_summaryData!['credit_profit']) < 0 ? AppColors.error : null,
+        isDark: isDark,
+      ),
+    );
 
     // Profit - requires cash_submit_profit
     addRowIfPermitted(

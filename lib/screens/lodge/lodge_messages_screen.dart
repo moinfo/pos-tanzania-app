@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -58,30 +62,75 @@ class _LodgeMessagesScreenState extends State<LodgeMessagesScreen> {
     super.dispose();
   }
 
+  static const String _cacheKey = 'lodge_messages_settings';
+
+  void _applySettings(LodgeMessagesSettings settings) {
+    _settings = settings;
+    _enabled = settings.enabled;
+    _channel = settings.channel;
+    _smsNameController.text = settings.smsName;
+    _eventStates = settings.events
+        .map((e) => _EventState(e.event, e.label, e.enabled, TextEditingController(text: e.template), e.defaultTemplate))
+        .toList();
+    _bossEnabled = settings.boss.enabled;
+    _bossTemplateController.text = settings.boss.template;
+    _bossPhones = List.of(settings.boss.phones);
+  }
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load settings.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeMessagesSettings();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _settings = response.data;
-        _enabled = _settings!.enabled;
-        _channel = _settings!.channel;
-        _smsNameController.text = _settings!.smsName;
-        _eventStates = _settings!.events
-            .map((e) => _EventState(e.event, e.label, e.enabled, TextEditingController(text: e.template), e.defaultTemplate))
-            .toList();
-        _bossEnabled = _settings!.boss.enabled;
-        _bossTemplateController.text = _settings!.boss.template;
-        _bossPhones = List.of(_settings!.boss.phones);
-      } else {
-        _errorMessage = response.message;
+
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(response.data!.toJson())));
+      setState(() {
+        _isLoading = false;
+        _applySettings(response.data!);
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Saving still
+  /// needs connectivity -- this only lets the settings be viewed offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _applySettings(LodgeMessagesSettings.fromJson(jsonDecode(cachedJson)));
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _save() async {
@@ -610,14 +659,55 @@ class _LodgeMessagesLogScreenState extends State<LodgeMessagesLogScreen> {
     _load();
   }
 
+  static const String _cacheKey = 'lodge_messages_log';
+
   Future<void> _load() async {
     setState(() => _isLoading = true);
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) setState(() => _isLoading = false);
+      return;
+    }
+
     final response = await _apiService.getLodgeMessagesLog();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) _entries = response.data!;
-    });
+
+    if (response.isSuccess && response.data != null) {
+      final entries = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'entries': entries.map((e) => e.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _entries = entries;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final entries = (data['entries'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(LodgeMessageLogEntry.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _entries = entries;
+      });
+    }
+    return true;
   }
 
   Color _statusColor(String status) {

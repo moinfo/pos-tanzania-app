@@ -1,7 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../models/physical_stock.dart';
 import '../../services/api_service.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../utils/constants.dart';
 
 /// Physical Stock Report (mobile version of web /items/physical_stock_report).
@@ -38,6 +43,22 @@ class _PhysicalStockReportScreenState extends State<PhysicalStockReportScreen> {
       _error = null;
     });
 
+    final cacheKey =
+        'physical_stock_report_${_month ?? 'current'}_${_week}_loc$_locationId';
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load the report.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     final result = await _apiService.getPhysicalStockReport(
       month: _month,
       week: _week == 'all' ? null : _week,
@@ -47,17 +68,39 @@ class _PhysicalStockReportScreenState extends State<PhysicalStockReportScreen> {
     if (!mounted) return;
 
     if (result.isSuccess && result.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(cacheKey, jsonEncode(result.data)));
       setState(() {
         _report = PhysicalStockReport.fromJson(result.data!);
         _month = _report!.month;
         _isLoading = false;
       });
     } else {
+      final hadCache = await _loadFromCache(offlineProvider, cacheKey);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = result.message;
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(
+      OfflineProvider offlineProvider, String cacheKey) async {
+    final cachedJson = await offlineProvider.getSnapshot(cacheKey);
+    if (cachedJson == null) return false;
+
+    final report =
+        PhysicalStockReport.fromJson(jsonDecode(cachedJson) as Map<String, dynamic>);
+    if (mounted) {
       setState(() {
-        _error = result.message;
+        _report = report;
+        _month = report.month;
         _isLoading = false;
       });
     }
+    return true;
   }
 
   @override

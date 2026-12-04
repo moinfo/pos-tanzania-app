@@ -241,4 +241,22 @@ class ContractStatement {
     required this.startDate,
     required this.endDate,
   });
+
+  factory ContractStatement.fromJson(Map<String, dynamic> json) {
+    return ContractStatement(
+      contract: Contract.fromJson(json['contract'] as Map<String, dynamic>),
+      statement: (json['statement'] as List<dynamic>? ?? const [])
+          .map((e) => StatementEntry.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      startDate: json['start_date'] as String? ?? '',
+      endDate: json['end_date'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'contract': contract.toJson(),
+        'statement': statement.map((e) => e.toJson()).toList(),
+        'start_date': startDate,
+        'end_date': endDate,
+      };
 }

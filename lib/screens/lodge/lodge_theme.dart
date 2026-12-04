@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../utils/constants.dart';
 
 /// Shared look for the Lodge module -- built from the "Mopos Lodge —
@@ -9,17 +8,20 @@ import '../../utils/constants.dart';
 /// this is a layout/typography/shape redesign, not a palette change.
 ///
 /// Distinctive devices, each doing a job (not decoration for its own sake):
-///  - Bricolage Grotesque for display numbers/headlines, paired with
-///    Public Sans body text -- a display/body pairing the rest of the app
-///    doesn't have, giving Lodge its own voice within the same brand colors.
 ///  - An "arch" badge (rounded top, flat-ish bottom, like a doorway) as the
 ///    one recurring icon shape for rooms/bookings/guests -- a single motif
 ///    repeated everywhere reads as a considered system, not a grab-bag of
 ///    Material icon containers.
 ///  - A floating pill bottom nav (AppColors.secondary ground, warning-amber
 ///    active pill) and a pill FAB, replacing the stock Material bar/FAB.
+///
+/// display()/body() used to set Bricolage Grotesque/Public Sans via
+/// GoogleFonts, which fetches the font file over the network on first use --
+/// with no bundled fallback, that threw on every build whenever the device
+/// had no connectivity. Plain TextStyle (platform default font) instead:
+/// no network dependency, so nothing to fail offline.
 class LodgeTheme {
-  /// Bricolage Grotesque: big numbers, screen titles, display text.
+  /// Big numbers, screen titles, display text.
   static TextStyle display({
     required double size,
     FontWeight weight = FontWeight.w700,
@@ -27,7 +29,7 @@ class LodgeTheme {
     double? letterSpacing,
     Color? color,
   }) {
-    return GoogleFonts.bricolageGrotesque(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,
@@ -36,14 +38,14 @@ class LodgeTheme {
     );
   }
 
-  /// Public Sans: everything else (labels, body copy, captions).
+  /// Everything else (labels, body copy, captions).
   static TextStyle body({
     required double size,
     FontWeight weight = FontWeight.w400,
     double? height,
     Color? color,
   }) {
-    return GoogleFonts.publicSans(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,

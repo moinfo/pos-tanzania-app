@@ -1,13 +1,39 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/transaction.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../utils/formatters.dart' show Formatters;
 import '../../utils/constants.dart';
+
+/// Mirrors StatementTransaction.fromJson()'s keys.
+Map<String, dynamic> _statementTransactionToJson(StatementTransaction t) => {
+      'id': t.id,
+      'date': t.date,
+      'type': t.type,
+      'deposit': t.deposit,
+      'withdrawal': t.withdrawal,
+      'description': t.description,
+      'balance': t.balance,
+    };
+
+/// Mirrors TransactionStatement.fromJson()'s keys.
+Map<String, dynamic> _statementToJson(TransactionStatement s) => {
+      'customer_id': s.customerId,
+      'customer_name': s.customerName,
+      'start_date': s.startDate,
+      'end_date': s.endDate,
+      'opening_balance': s.openingBalance,
+      'closing_balance': s.closingBalance,
+      'transactions': s.transactions.map(_statementTransactionToJson).toList(),
+    };
 
 class CustomerStatementScreen extends StatefulWidget {
   final int customerId;
@@ -41,11 +67,28 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     _loadStatement();
   }
 
+  String get _cacheKey =>
+      'customer_statement_${widget.customerId}_${_startDate}_$_endDate';
+
   Future<void> _loadStatement() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load statement.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     try {
       final response = await _apiService.getCustomerStatement(
@@ -54,25 +97,48 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
         endDate: _endDate,
       );
 
-      if (response.isSuccess && mounted) {
+      if (response.isSuccess && response.data != null && mounted) {
+        final statement = response.data!;
+        unawaited(offlineProvider.cacheSnapshot(
+            _cacheKey, jsonEncode(_statementToJson(statement))));
         setState(() {
-          _statement = response.data;
+          _statement = statement;
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _error = response.message ?? 'Failed to load statement';
-          _isLoading = false;
-        });
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = response.message ?? 'Failed to load statement';
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
-      if (mounted) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
           _error = 'Failed to load statement: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
+      setState(() {
+        _statement = TransactionStatement.fromJson(data);
+        _error = null;
+        _isLoading = false;
+      });
+    }
+    return true;
   }
 
   Future<void> _selectDateRange() async {

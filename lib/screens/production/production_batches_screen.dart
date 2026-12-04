@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,10 +7,36 @@ import '../../services/api_service.dart';
 import '../../models/production.dart';
 import '../../models/supervisor.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/production_messages.dart';
+
+/// Mirrors ProductionBatch.fromJson()'s keys so a cached snapshot round-trips
+/// through the model exactly like a fresh API response would.
+Map<String, dynamic> _batchToJson(ProductionBatch b) => {
+      'batch_id': b.batchId,
+      'batch_no': b.batchNo,
+      'production_date': b.productionDate,
+      'item_id': b.itemId,
+      'item_name': b.itemName,
+      'recipe_id': b.recipeId,
+      'recipe_name': b.recipeName,
+      'lot_id': b.lotId,
+      'lot_no': b.lotNo,
+      'bags_used': b.bagsUsed,
+      'expected_output': b.expectedOutput,
+      'actual_output': b.actualOutput,
+      'rejects': b.rejects,
+      'efficiency_pct': b.efficiencyPct,
+      'direct_cost_total': b.directCostTotal,
+      'actual_cost_total': b.actualCostTotal,
+      'cost_variance': b.costVariance,
+      'cost_per_unit': b.costPerUnit,
+      'status': b.status,
+    };
 
 /// Production batches: the operator workflow. Open a draft, record what
 /// actually came out, void a mistake.
@@ -46,11 +74,29 @@ class _ProductionBatchesScreenState extends State<ProductionBatchesScreen> {
     _load();
   }
 
+  String get _cacheKey =>
+      'production_batches_${_statusFilter ?? 'all'}_'
+      '${_dateApi.format(_range.start)}_${_dateApi.format(_range.end)}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load batches.';
+        });
+      }
+      return;
+    }
 
     // Batches first and on their own. Recipes and lots only feed the New
     // Batch dialog, so waiting for all three before painting anything left
@@ -62,16 +108,53 @@ class _ProductionBatchesScreenState extends State<ProductionBatchesScreen> {
     );
 
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _batches = response.data!.batches;
-      } else {
-        _errorMessage = productionErrorMessage(response.message);
-      }
-    });
 
-    _loadFormData();
+    if (response.isSuccess && response.data != null) {
+      final batches = response.data!.batches;
+      unawaited(offlineProvider.cacheSnapshot(
+        _cacheKey,
+        jsonEncode({'batches': batches.map(_batchToJson).toList()}),
+      ));
+      setState(() {
+        _isLoading = false;
+        _batches = batches;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = productionErrorMessage(response.message);
+        });
+      }
+    }
+
+    // New Batch dialog's form data stays online-only -- creating a batch is
+    // a write and needs connectivity anyway, so there is nothing to gain by
+    // caching recipes/lots/operators here on top of what the Recipes screen
+    // already caches for itself.
+    if (connectivityProvider.isOnline) _loadFormData();
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final batches = (data['batches'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ProductionBatch.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _batches = batches;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   /// Recipes and lots for the New Batch dialog. Fetched after the list is on

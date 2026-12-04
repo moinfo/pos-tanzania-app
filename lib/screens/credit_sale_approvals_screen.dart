@@ -1,10 +1,33 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../models/credit_sale_approval.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
+
+const _kCreditSaleApprovalsCacheKey = 'credit_sale_approvals';
+
+List<Map<String, dynamic>> _creditSaleApprovalsToJson(
+        List<CreditSaleApproval> sales) =>
+    sales
+        .map((s) => {
+              'sale_id': s.saleId,
+              'sale_time': s.saleTime,
+              'customer_id': s.customerId,
+              'customer_name': s.customerName,
+              'customer_phone': s.customerPhone,
+              'employee_name': s.employeeName,
+              'credit_amount': s.creditAmount,
+              'paid_now': s.paidNow,
+              'items': s.items,
+              'comment': s.comment,
+            })
+        .toList();
 
 /// Review queue for credit sales queued by the tenant's opt-in "require
 /// approval for credit sales" setting. Unlike Item Approvals, a row already
@@ -45,18 +68,62 @@ class _CreditSaleApprovalsScreenState
       _selectedIds.clear();
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load approvals.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getPendingCreditSales();
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        _kCreditSaleApprovalsCacheKey,
+        jsonEncode(_creditSaleApprovalsToJson(response.data!)),
+      ));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _sales = response.data!;
+        });
+      }
+    } else {
+      // Online call failed (e.g. connectivity dropped mid-request) -- fall
+      // back to the cached snapshot before showing an error.
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson =
+        await offlineProvider.getSnapshot(_kCreditSaleApprovalsCacheKey);
+    if (cachedJson == null) return false;
+
+    final rows = (jsonDecode(cachedJson) as List)
+        .map((r) => CreditSaleApproval.fromJson(r as Map<String, dynamic>))
+        .toList();
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _sales = response.data!;
-        } else {
-          _errorMessage = response.message;
-        }
+        _sales = rows;
       });
     }
+    return true;
   }
 
   String _formatDate(String dateStr) {

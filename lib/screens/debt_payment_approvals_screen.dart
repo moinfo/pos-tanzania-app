@@ -1,10 +1,33 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../models/debt_payment_approval.dart';
 import '../providers/theme_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../utils/constants.dart';
+
+const _kDebtPaymentApprovalsCacheKey = 'debt_payment_approvals';
+
+List<Map<String, dynamic>> _debtPaymentApprovalsToJson(
+        List<DebtPaymentApproval> payments) =>
+    payments
+        .map((p) => {
+              'id': p.id,
+              'customer_id': p.customerId,
+              'customer_name': p.customerName,
+              'customer_phone': p.customerPhone,
+              'amount': p.amount,
+              'payment_date': p.paymentDate,
+              'description': p.description,
+              'received_by': p.receivedBy,
+              'source': p.source,
+              'created_at': p.createdAt,
+            })
+        .toList();
 
 /// Review queue for customer debt/credit payments queued by the tenant's
 /// opt-in "require approval for debt payments" setting. Same pattern as
@@ -45,18 +68,60 @@ class _DebtPaymentApprovalsScreenState
       _selectedIds.clear();
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load approvals.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getPendingDebtPayments();
 
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(
+        _kDebtPaymentApprovalsCacheKey,
+        jsonEncode(_debtPaymentApprovalsToJson(response.data!)),
+      ));
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _payments = response.data!;
+        });
+      }
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
+      }
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson =
+        await offlineProvider.getSnapshot(_kDebtPaymentApprovalsCacheKey);
+    if (cachedJson == null) return false;
+
+    final rows = (jsonDecode(cachedJson) as List)
+        .map((r) => DebtPaymentApproval.fromJson(r as Map<String, dynamic>))
+        .toList();
     if (mounted) {
       setState(() {
         _isLoading = false;
-        if (response.isSuccess && response.data != null) {
-          _payments = response.data!;
-        } else {
-          _errorMessage = response.message;
-        }
+        _payments = rows;
       });
     }
+    return true;
   }
 
   String _formatDate(String dateStr) {

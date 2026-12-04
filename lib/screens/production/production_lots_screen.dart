@@ -1,13 +1,36 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/production.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/production_messages.dart';
+
+const String _lotsCacheKey = 'production_lots';
+
+/// Mirrors ProductionLot.fromJson()'s keys.
+Map<String, dynamic> _lotToJson(ProductionLot l) => {
+      'lot_id': l.lotId,
+      'lot_no': l.lotNo,
+      'opened_on': l.openedOn,
+      'material_cost': l.materialCost,
+      'transport_cost': l.transportCost,
+      'utility_cost': l.utilityCost,
+      'total_cost': l.totalCost,
+      'expected_bags': l.expectedBags,
+      'bags_consumed': l.bagsConsumed,
+      'cost_per_bag': l.costPerBag,
+      'status': l.status,
+      'closed_on': l.closedOn,
+      'notes': l.notes,
+    };
 
 /// Sand lots. A lot is a delivery of sand with its own landed cost; batches
 /// draw bags from it, and closing one records what it actually yielded.
@@ -38,17 +61,63 @@ class _ProductionLotsScreenState extends State<ProductionLotsScreen> {
       _errorMessage = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load lots.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getProductionLots();
     if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _lots = response.data!;
-      } else {
-        _errorMessage = productionErrorMessage(response.message);
+    if (response.isSuccess && response.data != null) {
+      final lots = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+        _lotsCacheKey,
+        jsonEncode({'lots': lots.map(_lotToJson).toList()}),
+      ));
+      setState(() {
+        _isLoading = false;
+        _lots = lots;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = productionErrorMessage(response.message);
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_lotsCacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final lots = (data['lots'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ProductionLot.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _lots = lots;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _newLot() async {

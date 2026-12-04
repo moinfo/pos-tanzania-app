@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -33,21 +37,69 @@ class _LodgeMaintenanceScreenState extends State<LodgeMaintenanceScreen> {
     _load();
   }
 
+  String get _cacheKey => 'lodge_maintenance_${widget.room.roomId}';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load maintenance records.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeRoomMaintenance(widget.room.roomId);
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
-        _entries = response.data!;
-      } else {
-        _errorMessage = response.message;
+
+    if (response.isSuccess && response.data != null) {
+      final entries = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'entries': entries.map((e) => e.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _entries = entries;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final entries = (data['entries'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(LodgeMaintenance.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _entries = entries;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _showAddSheet() async {

@@ -72,10 +72,25 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       final selectedLocationId = locationProvider.selectedLocation?.locationId;
 
       final offlineProvider = context.read<OfflineProvider>();
+      final connectivityProvider = context.read<ConnectivityProvider>();
       final pending = offlineProvider.isInitialized
           ? await offlineProvider.getUnsyncedExpenses(
               stockLocationId: selectedLocationId)
           : <Map<String, dynamic>>[];
+
+      if (!connectivityProvider.isOnline) {
+        final offlineExpenses = await offlineProvider.getOfflineExpensesHistory(
+          startDate: startDateStr,
+          endDate: endDateStr,
+          locationId: selectedLocationId,
+        );
+        setState(() {
+          _expenses = offlineExpenses;
+          _pendingExpenses = pending;
+          _isLoading = false;
+        });
+        return;
+      }
 
       final response = await _apiService.getExpenses(
         startDate: startDateStr,
@@ -90,8 +105,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           _isLoading = false;
         });
       } else {
+        // Online call failed -- fall back to the offline cache before
+        // showing an error, same as the isOnline-false branch above.
+        final offlineExpenses = await offlineProvider.getOfflineExpensesHistory(
+          startDate: startDateStr,
+          endDate: endDateStr,
+          locationId: selectedLocationId,
+        );
         setState(() {
-          _error = response.message;
+          if (offlineExpenses.isNotEmpty) {
+            _expenses = offlineExpenses;
+          } else {
+            _error = response.message;
+          }
           _pendingExpenses = pending;
           _isLoading = false;
         });
@@ -209,15 +235,42 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _loadCategories() async {
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    Future<void> loadFromOfflineCache() async {
+      final offlineCategories = await offlineProvider.getOfflineExpenseCategories();
+      if (offlineCategories.isNotEmpty && mounted) {
+        setState(() {
+          _categories = offlineCategories
+              .map((data) => ExpenseCategory.fromJson({
+                    'id': data['expense_category_id'],
+                    'name': data['category_name'],
+                    'description': data['category_description'],
+                  }))
+              .toList();
+        });
+      }
+    }
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      await loadFromOfflineCache();
+      return;
+    }
+
     try {
       final response = await _apiService.getExpenseCategories();
       if (response.isSuccess) {
         setState(() {
           _categories = response.data ?? [];
         });
+      } else if (offlineProvider.isInitialized) {
+        await loadFromOfflineCache();
       }
     } catch (e) {
-      // Silently fail, categories are optional
+      // API unreachable -- fall back to the offline cache; categories are
+      // optional, so still don't surface an error if that's empty too.
+      if (offlineProvider.isInitialized) await loadFromOfflineCache();
     }
   }
 

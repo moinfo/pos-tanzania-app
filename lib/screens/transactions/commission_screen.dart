@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,10 +8,23 @@ import '../../models/api_response.dart';
 import '../../models/transaction.dart';
 import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../models/permission_model.dart';
 import 'wakala_theme.dart';
+
+/// Mirrors Commission.fromJson()'s keys.
+Map<String, dynamic> _commissionToJson(Commission c) => {
+      'id': c.id,
+      'source_type': c.sourceType,
+      'source_id': c.sourceId,
+      'source_name': c.sourceName,
+      'amount': c.amount,
+      'date': c.date,
+      'description': c.description,
+    };
 
 class CommissionScreen extends StatefulWidget {
   const CommissionScreen({super.key});
@@ -38,17 +53,37 @@ class _CommissionScreenState extends State<CommissionScreen> {
     _loadData();
   }
 
+  String get _cacheKey =>
+      'commissions_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'No internet connection. Connect to load commissions.';
+        });
+      }
+      return;
+    }
+
     final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
 
     try {
-      // Load commissions and source options in parallel
+      // Load commissions and source options in parallel. Sims/bank basis
+      // only feed the "add commission" form, which needs connectivity
+      // anyway to save -- so they are not cached here.
       final commissionsFuture = _apiService.getCommissions(startDate: startDateStr, endDate: endDateStr);
       final simsFuture = _apiService.getSims();
       final bankFuture = _apiService.getBankBasisCategories();
@@ -60,9 +95,18 @@ class _CommissionScreenState extends State<CommissionScreen> {
       final bankResp = results[2] as ApiResponse<List<BankBasisCategory>>;
 
       if (commissionsResp.isSuccess && commissionsResp.data != null) {
+        final commissions = commissionsResp.data!.commissions;
+        final total = commissionsResp.data!.total;
+        unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey,
+          jsonEncode({
+            'commissions': commissions.map(_commissionToJson).toList(),
+            'total': total,
+          }),
+        ));
         setState(() {
-          _commissions = commissionsResp.data!.commissions;
-          _total = commissionsResp.data!.total;
+          _commissions = commissions;
+          _total = total;
 
           if (simsResp.isSuccess && simsResp.data != null) {
             _sims = simsResp.data!.map((s) => {'id': s.id, 'name': s.name}).toList();
@@ -74,17 +118,46 @@ class _CommissionScreenState extends State<CommissionScreen> {
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = commissionsResp.message;
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
-          _error = commissionsResp.message;
+          _error = 'Failed to load commissions';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Offline, the
+  /// sims/bank-basis source lists stay empty -- the add-commission form
+  /// cannot save offline anyway.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _error = 'Failed to load commissions';
+        _commissions = (data['commissions'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(Commission.fromJson)
+                .toList() ??
+            [];
+        _total = (data['total'] as num?)?.toDouble() ?? 0;
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {

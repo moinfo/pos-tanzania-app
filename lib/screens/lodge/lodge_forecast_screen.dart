@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/lodge.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/constants.dart';
@@ -40,25 +43,70 @@ class _LodgeForecastScreenState extends State<LodgeForecastScreen> {
     super.dispose();
   }
 
+  // Not parameterized by occupancy -- the slider's math only exists on the
+  // server (see class doc), so offline there is nothing to recompute; this
+  // just shows whatever forecast was last fetched, at whatever occupancy it
+  // was fetched at.
+  static const String _cacheKey = 'lodge_forecast_last';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load the forecast.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getLodgeForecast(occupancy: _occupancy);
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess && response.data != null) {
+
+    if (response.isSuccess && response.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(response.data!.toJson())));
+      setState(() {
+        _isLoading = false;
         _forecast = response.data;
         // First load only (occupancy still null): the slider starts where
         // the server defaulted it (actual occupancy, or 70% with no
         // history), never overriding a position the user already picked.
         _occupancy ??= _forecast!.actualOccupancy > 0 ? _forecast!.actualOccupancy : 70;
-      } else {
-        _errorMessage = response.message;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = response.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _forecast = LodgeForecast.fromJson(jsonDecode(cachedJson));
+        _occupancy ??= _forecast!.actualOccupancy > 0 ? _forecast!.actualOccupancy : 70;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   void _onSliderChanged(double v) {

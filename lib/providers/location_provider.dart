@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/stock_location.dart';
 import '../services/api_service.dart';
+import '../services/database_service.dart';
 
 class LocationProvider with ChangeNotifier {
   final ApiService _apiService = ApiService();
@@ -63,6 +64,50 @@ class LocationProvider with ChangeNotifier {
     return false;
   }
 
+  /// Try the module-specific cache, then the tenant-wide stock_locations
+  /// table OfflineProvider keeps synced for other screens, before giving
+  /// up with a hard error -- shared by both failure paths in initialize()
+  /// (a non-success ApiResponse and a thrown exception).
+  Future<void> _fallBackToCache(String requestedModule) async {
+    final loadedFromCache = await _loadFromCache(requestedModule);
+    if (loadedFromCache) {
+      _errorMessage = null; // Clear error since we have cached data
+      debugPrint('📍 [LocationProvider] Using cached locations (offline mode)');
+      return;
+    }
+
+    // No cache for this specific module -- e.g. its screen has never been
+    // opened while online. Fall back to the tenant's full stock location
+    // list -- not module-filtered, but offline there is no way to
+    // re-check that filter anyway, so showing it beats a hard error that
+    // blocks the screen entirely.
+    final loadedFromGeneralCache = await _loadFromGeneralStockLocations();
+    if (loadedFromGeneralCache) {
+      _errorMessage = null;
+      debugPrint(
+          '📍 [LocationProvider] Using general stock-location cache (offline mode)');
+    } else {
+      _errorMessage = 'Unable to load locations. Please connect to internet.';
+    }
+  }
+
+  /// Fall back to the tenant-wide stock_locations table that OfflineProvider
+  /// keeps synced for other screens, when this module has no cache of its
+  /// own (see _fallBackToCache() for why that's an acceptable swap).
+  Future<bool> _loadFromGeneralStockLocations() async {
+    try {
+      final rows = await DatabaseService.instance.getStockLocations();
+      if (rows.isEmpty) return false;
+
+      _allowedLocations = rows.map((row) => StockLocation.fromJson(row)).toList();
+      _currentModuleId = null;
+      return true;
+    } catch (e) {
+      debugPrint('Error loading general stock locations: $e');
+      return false;
+    }
+  }
+
   /// Initialize and load allowed locations
   /// [moduleId] - The module to filter locations for (e.g., 'sales', 'items')
   /// [userLocationId] - The user's assigned location from login (used as default)
@@ -95,19 +140,16 @@ class LocationProvider with ChangeNotifier {
 
         debugPrint('📍 [LocationProvider] Loaded ${_allowedLocations.length} locations from API');
       } else {
-        _errorMessage = response.message;
+        // ApiService methods catch their own network exceptions and return
+        // an error ApiResponse rather than throwing (see getAllowedStockLocations),
+        // so an offline SocketException normally surfaces HERE, not in the
+        // catch block below -- the same fallback has to run on both paths.
         debugPrint('📍 [LocationProvider] API Error: ${response.message}');
+        await _fallBackToCache(requestedModule);
       }
     } catch (e) {
       debugPrint('📍 [LocationProvider] API Exception: $e');
-      // Try loading from cache when offline
-      final loadedFromCache = await _loadFromCache(requestedModule);
-      if (loadedFromCache) {
-        _errorMessage = null; // Clear error since we have cached data
-        debugPrint('📍 [LocationProvider] Using cached locations (offline mode)');
-      } else {
-        _errorMessage = 'Unable to load locations. Please connect to internet.';
-      }
+      await _fallBackToCache(requestedModule);
     }
 
     // Set selected location

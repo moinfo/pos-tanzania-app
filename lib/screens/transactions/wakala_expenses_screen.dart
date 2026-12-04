@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,8 @@ import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../models/permission_model.dart';
@@ -36,11 +40,29 @@ class _WakalaExpensesScreenState extends State<WakalaExpensesScreen> {
     _loadExpenses();
   }
 
+  String get _cacheKey =>
+      'wakala_expenses_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadExpenses() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load wakala expenses.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
@@ -52,23 +74,59 @@ class _WakalaExpensesScreenState extends State<WakalaExpensesScreen> {
       );
 
       if (response.isSuccess && response.data != null) {
+        final expenses = response.data!.expenses;
+        final total = response.data!.total;
+        unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey,
+          jsonEncode({
+            'expenses': expenses.map((e) => e.toJson()).toList(),
+            'total': total,
+          }),
+        ));
         setState(() {
-          _expenses = response.data!.expenses;
-          _total = response.data!.total;
+          _expenses = expenses;
+          _total = total;
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = response.message;
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
-          _error = response.message;
+          _error = 'Failed to load wakala expenses';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    if (mounted) {
       setState(() {
-        _error = 'Failed to load wakala expenses';
+        _expenses = (data['expenses'] as List<dynamic>?)
+                ?.whereType<Map<String, dynamic>>()
+                .map(WakalaExpense.fromJson)
+                .toList() ??
+            [];
+        _total = (data['total'] as num?)?.toDouble() ?? 0;
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {

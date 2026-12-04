@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -7,7 +9,9 @@ import '../models/suspended_sheet.dart';
 import '../models/stock_location.dart';
 import '../models/sale.dart';
 import '../models/customer.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/sale_provider.dart';
 import '../utils/constants.dart';
@@ -85,12 +89,16 @@ class _SuspendedSheetScreenState extends State<SuspendedSheetScreen> {
     }
   }
 
+  String _cacheKey(int locationId) => 'suspended_sheet_$locationId';
+
   Future<void> _loadData() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
     final locationProvider = context.read<LocationProvider>();
     final locationId = locationProvider.selectedLocation?.locationId;
 
@@ -102,21 +110,61 @@ class _SuspendedSheetScreenState extends State<SuspendedSheetScreen> {
       return;
     }
 
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider, locationId);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'No internet connection. Connect to load suspended sales.';
+        });
+      }
+      return;
+    }
+
     final response = await _apiService.getSuspendedSheet(locationId: locationId);
 
     if (response.isSuccess && response.data != null) {
+      final sales = response.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey(locationId), jsonEncode({'sales': sales.map((s) => s.toJson()).toList()})));
       setState(() {
-        _sales = response.data!;
+        _sales = sales;
         _filteredSales = _sales;
         _isLoading = false;
       });
       _filterSales(); // Apply any existing search filter
     } else {
-      setState(() {
-        _isLoading = false;
-        _error = response.message;
-      });
+      final hadCache = await _loadFromCache(offlineProvider, locationId);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = response.message;
+        });
+      }
     }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, int locationId) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey(locationId));
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final sales = (data['sales'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(SuspendedSheetSale.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _sales = sales;
+        _filteredSales = _sales;
+        _isLoading = false;
+        _error = null;
+      });
+      _filterSales();
+    }
+    return true;
   }
 
   @override

@@ -8,7 +8,9 @@ import '../models/api_response.dart';
 import '../models/item.dart';
 import '../models/permission_model.dart';
 import '../models/stock_location.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
@@ -70,21 +72,53 @@ class _ItemsScreenState extends State<ItemsScreen> {
     // Get selected location for filtering (especially for days calculation)
     final locationProvider = context.read<LocationProvider>();
     final selectedLocationId = locationProvider.selectedLocation?.locationId;
+    final search =
+        _searchController.text.isEmpty ? null : _searchController.text;
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline && offlineProvider.isInitialized) {
+      final offlineItems = await offlineProvider.getOfflineItems(
+        locationId: selectedLocationId,
+        search: search,
+        limit: 100,
+      );
+      setState(() {
+        _isLoading = false;
+        _items = offlineItems.map((data) => Item.fromJson(data)).toList();
+        _errorMessage = null;
+      });
+      return;
+    }
 
     final response = await _apiService.getItems(
-      search: _searchController.text.isEmpty ? null : _searchController.text,
+      search: search,
       limit: 100,
       locationId: selectedLocationId,
     );
 
-    setState(() {
-      _isLoading = false;
-      if (response.isSuccess) {
+    if (response.isSuccess) {
+      setState(() {
+        _isLoading = false;
         _items = response.data ?? [];
-      } else {
-        _errorMessage = response.message;
-      }
-    });
+      });
+    } else {
+      // API failed -- try the offline cache before surfacing an error.
+      final offlineItems = await offlineProvider.getOfflineItems(
+        locationId: selectedLocationId,
+        search: search,
+        limit: 100,
+      );
+      setState(() {
+        _isLoading = false;
+        if (offlineItems.isNotEmpty) {
+          _items = offlineItems.map((data) => Item.fromJson(data)).toList();
+        } else {
+          _errorMessage = response.message;
+        }
+      });
+    }
   }
 
   void _showItemForm({Item? item, Item? parentItem}) {

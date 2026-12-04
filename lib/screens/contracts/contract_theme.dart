@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../utils/constants.dart';
 
 /// Shared look for Contracts mode -- "Road" identity, built from the
@@ -11,6 +10,11 @@ import '../../utils/constants.dart';
 /// its own motif (winding road + wheel, not arches), its own badge shape
 /// (circle, not arch), its own bottom nav style (flat white bar, not a
 /// floating dark pill). Scoped to lib/screens/contracts/ only.
+///
+/// display()/body() used GoogleFonts.bricolageGrotesque()/publicSans(),
+/// which fetch the font file over the network on first use -- with no
+/// bundled fallback, that threw on every build offline. Plain TextStyle
+/// (platform default font) instead: no network dependency.
 class ContractTheme {
   static TextStyle display({
     required double size,
@@ -19,7 +23,7 @@ class ContractTheme {
     double? letterSpacing,
     Color? color,
   }) {
-    return GoogleFonts.bricolageGrotesque(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,
@@ -34,7 +38,7 @@ class ContractTheme {
     double? height,
     Color? color,
   }) {
-    return GoogleFonts.publicSans(
+    return TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: height != null ? height / size : null,

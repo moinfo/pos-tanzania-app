@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/item_hierarchy_node.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
@@ -111,22 +115,68 @@ class _ItemHierarchyScreenState extends State<ItemHierarchyScreen> {
     super.dispose();
   }
 
+  static const String _cacheKey = 'item_hierarchy';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load item hierarchy.';
+        });
+      }
+      return;
+    }
+
     final result = await _apiService.getItemHierarchy();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      if (result.isSuccess && result.data != null) {
-        _tree = result.data!.tree;
-        _categories = result.data!.categories;
-      } else {
-        _errorMessage = result.message;
+
+    if (result.isSuccess && result.data != null) {
+      final data = result.data!;
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(data.toJson())));
+      setState(() {
+        _isLoading = false;
+        _tree = data.tree;
+        _categories = data.categories;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = result.message;
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. The inline
+  /// edits (category / reorder level / verified) still require connectivity
+  /// -- they go through api/items/update_fields and may need staging for
+  /// approval, so they aren't attempted offline.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = ItemHierarchyResult.fromJson(jsonDecode(cachedJson));
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _tree = data.tree;
+        _categories = data.categories;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   /// Replaces one node (by item_id) in place, wherever it sits in the tree,

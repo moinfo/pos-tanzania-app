@@ -317,7 +317,12 @@ class Item {
       hsnCode: json['hsn_code'] ?? '',
       arrange: parseIntOrZero(json['arrange']),
       discountLimit: parseIntOrZero(json['discount_limit']),
-      dormant: json['dormant'] ?? 'ACTIVE',
+      // The offline cache stores this as the 0/1 its SQL filters are
+      // written against (see OfflineProvider._syncItems()), not the
+      // 'ACTIVE'/'DORMANT' string the live API sends -- accept either.
+      dormant: json['dormant'] is int
+          ? (json['dormant'] == 1 ? 'DORMANT' : 'ACTIVE')
+          : (json['dormant'] ?? 'ACTIVE'),
       child: json['child']?.toString(),
       isVerified: json['is_verified'] == true ||
           json['is_verified'] == 1 ||

@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/api_response.dart';
 import '../../models/contract.dart';
 import '../../models/contract_extras.dart';
 import '../../models/permission_model.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/api_service.dart';
@@ -37,11 +41,32 @@ class _ContractServicesScreenState extends State<ContractServicesScreen> {
   String _fmt(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  static const String _cacheKey = 'contract_services';
+
+  // Same cache key ContractsScreen/ContractDashboardScreen use for the plain
+  // `GET contracts` call -- reused here so the Add Service dialog's contract
+  // picker still has something to show offline.
+  static const String _contractsCacheKey = 'contracts_list';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load services.';
+        });
+      }
+      return;
+    }
 
     final results = await Future.wait([
       _apiService.getContractServices(),
@@ -49,20 +74,67 @@ class _ContractServicesScreenState extends State<ContractServicesScreen> {
     ]);
     final servicesResponse = results[0] as ApiResponse<List<ContractServiceEntry>>;
     final contractsResponse = results[1] as ApiResponse<List<Contract>>;
+    if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      if (servicesResponse.isSuccess && servicesResponse.data != null) {
-        _services = servicesResponse.data;
-      } else {
-        _errorMessage = servicesResponse.message;
+    if (servicesResponse.isSuccess && servicesResponse.data != null) {
+      final services = servicesResponse.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _cacheKey, jsonEncode({'services': services.map((s) => s.toJson()).toList()})));
+      setState(() {
+        _isLoading = false;
+        _services = services;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = servicesResponse.message;
+        });
       }
-      // Services can be edited even for a completed/terminated contract
-      // (mirrors web, which passes getContracts(TRUE) here), so no filter.
-      if (contractsResponse.isSuccess && contractsResponse.data != null) {
-        _allContracts = contractsResponse.data!;
-      }
-    });
+    }
+
+    // Services can be edited even for a completed/terminated contract
+    // (mirrors web, which passes getContracts(TRUE) here), so no filter.
+    if (contractsResponse.isSuccess && contractsResponse.data != null) {
+      unawaited(offlineProvider.cacheSnapshot(_contractsCacheKey,
+          jsonEncode({'contracts': contractsResponse.data!.map((c) => c.toJson()).toList()})));
+      if (mounted) setState(() => _allContracts = contractsResponse.data!);
+    }
+  }
+
+  /// Returns true if a cached services snapshot existed and was loaded.
+  /// Also opportunistically restores the contract picker from the shared
+  /// contracts cache, if present.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedContractsJson = await offlineProvider.getSnapshot(_contractsCacheKey);
+    if (cachedContractsJson != null) {
+      final contractsData = jsonDecode(cachedContractsJson) as Map<String, dynamic>;
+      final contracts = (contractsData['contracts'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(Contract.fromJson)
+              .toList() ??
+          [];
+      if (mounted) setState(() => _allContracts = contracts);
+    }
+
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final services = (data['services'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ContractServiceEntry.fromJson)
+            .toList() ??
+        [];
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _services = services;
+        _errorMessage = null;
+      });
+    }
+    return true;
   }
 
   Future<void> _showServiceForm({ContractServiceEntry? existing}) async {

@@ -1,10 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
+import '../models/api_response.dart';
 import '../models/cash_movement.dart';
 import '../models/supervisor.dart';
 import '../models/permission_model.dart';
+import '../providers/connectivity_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
@@ -47,11 +52,29 @@ class _CashMovementsScreenState extends State<CashMovementsScreen> {
     _load();
   }
 
+  String get _cacheKey =>
+      'cash_movements_${_type}_${_dateApi.format(_range.start)}_${_dateApi.format(_range.end)}';
+  static const String _supervisorsCacheKey = 'cash_movements_supervisors';
+
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'No internet connection. Connect to load cash movements.';
+        });
+      }
+      return;
+    }
 
     // Supervisors are needed by the form, not the list -- fetch alongside so
     // opening the form never shows an empty dropdown while it loads.
@@ -66,20 +89,77 @@ class _CashMovementsScreenState extends State<CashMovementsScreen> {
 
     if (!mounted) return;
 
-    final listResponse = results[0] as dynamic;
-    final supervisorResponse = results[1] as dynamic;
+    final listResponse = results[0] as ApiResponse<CashMovementListResponse>;
+    final supervisorResponse = results[1] as ApiResponse<List<Supervisor>>;
 
-    setState(() {
-      _isLoading = false;
-      if (listResponse.isSuccess && listResponse.data != null) {
-        _movements = listResponse.data!.movements;
-      } else {
-        _errorMessage = listResponse.message;
+    if (listResponse.isSuccess && listResponse.data != null) {
+      final data = listResponse.data!;
+      unawaited(offlineProvider.cacheSnapshot(_cacheKey, jsonEncode(data.toJson())));
+      setState(() {
+        _isLoading = false;
+        _movements = data.movements;
+      });
+    } else {
+      final hadCache = await _loadFromCache(offlineProvider, showSpinnerOnly: true);
+      if (!hadCache && mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = listResponse.message;
+        });
       }
-      if (supervisorResponse.isSuccess && supervisorResponse.data != null) {
-        _supervisors = supervisorResponse.data!;
+    }
+
+    if (supervisorResponse.isSuccess && supervisorResponse.data != null) {
+      final supervisors = supervisorResponse.data!;
+      unawaited(offlineProvider.cacheSnapshot(
+          _supervisorsCacheKey, jsonEncode({'supervisors': supervisors.map((s) => s.toJson()).toList()})));
+      if (mounted) setState(() => _supervisors = supervisors);
+    } else {
+      final cachedJson = await offlineProvider.getSnapshot(_supervisorsCacheKey);
+      if (cachedJson != null && mounted) {
+        final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+        setState(() {
+          _supervisors = (data['supervisors'] as List<dynamic>?)
+                  ?.whereType<Map<String, dynamic>>()
+                  .map(Supervisor.fromJson)
+                  .toList() ??
+              [];
+        });
       }
-    });
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded. Set
+  /// [showSpinnerOnly] when called as a fallback after a failed online
+  /// fetch, so it doesn't also try to restore supervisors (the caller's
+  /// own online fetch already handled that independently).
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider, {bool showSpinnerOnly = false}) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = CashMovementListResponse.fromJson(jsonDecode(cachedJson));
+    if (mounted) {
+      setState(() {
+        _movements = data.movements;
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    }
+
+    if (!showSpinnerOnly) {
+      final supervisorsJson = await offlineProvider.getSnapshot(_supervisorsCacheKey);
+      if (supervisorsJson != null && mounted) {
+        final supervisorData = jsonDecode(supervisorsJson) as Map<String, dynamic>;
+        setState(() {
+          _supervisors = (supervisorData['supervisors'] as List<dynamic>?)
+                  ?.whereType<Map<String, dynamic>>()
+                  .map(Supervisor.fromJson)
+                  .toList() ??
+              [];
+        });
+      }
+    }
+    return true;
   }
 
   Future<void> _pickRange() async {

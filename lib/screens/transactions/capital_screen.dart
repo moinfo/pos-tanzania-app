@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,10 +7,30 @@ import '../../services/api_service.dart';
 import '../../models/transaction.dart';
 import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
+import '../../providers/connectivity_provider.dart';
+import '../../providers/offline_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../models/permission_model.dart';
 import 'wakala_theme.dart';
+
+/// Mirrors CapitalEntry.fromJson()'s keys.
+Map<String, dynamic> _capitalEntryToJson(CapitalEntry e) => {
+      'id': e.id,
+      'amount': e.amount,
+      'date': e.date,
+      'description': e.description,
+    };
+
+/// Mirrors CapitalResponse.fromJson()'s keys.
+Map<String, dynamic> _capitalResponseToJson(CapitalResponse r) => {
+      'start_date': r.startDate,
+      'end_date': r.endDate,
+      'entries': r.entries.map(_capitalEntryToJson).toList(),
+      'total_capital': r.totalCapital,
+      'total_commission': r.totalCommission,
+      'actual_capital': r.actualCapital,
+    };
 
 class CapitalScreen extends StatefulWidget {
   const CapitalScreen({super.key});
@@ -35,11 +57,29 @@ class _CapitalScreenState extends State<CapitalScreen> {
     _loadCapital();
   }
 
+  String get _cacheKey =>
+      'capital_entries_${DateFormat('yyyy-MM-dd').format(_startDate)}_'
+      '${DateFormat('yyyy-MM-dd').format(_endDate)}';
+
   Future<void> _loadCapital() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    final connectivityProvider = context.read<ConnectivityProvider>();
+    final offlineProvider = context.read<OfflineProvider>();
+
+    if (!connectivityProvider.isOnline) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
+        setState(() {
+          _error = 'No internet connection. Connect to load capital entries.';
+          _isLoading = false;
+        });
+      }
+      return;
+    }
 
     final startDateStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endDateStr = DateFormat('yyyy-MM-dd').format(_endDate);
@@ -51,25 +91,54 @@ class _CapitalScreenState extends State<CapitalScreen> {
       );
 
       if (response.isSuccess && response.data != null) {
+        final data = response.data!;
+        unawaited(offlineProvider.cacheSnapshot(
+            _cacheKey, jsonEncode(_capitalResponseToJson(data))));
         setState(() {
-          _entries = response.data!.entries;
-          _totalCapital = response.data!.totalCapital;
-          _totalCommission = response.data!.totalCommission;
-          _actualCapital = response.data!.actualCapital;
+          _entries = data.entries;
+          _totalCapital = data.totalCapital;
+          _totalCommission = data.totalCommission;
+          _actualCapital = data.actualCapital;
           _isLoading = false;
         });
       } else {
+        final hadCache = await _loadFromCache(offlineProvider);
+        if (!hadCache && mounted) {
+          setState(() {
+            _error = response.message;
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      final hadCache = await _loadFromCache(offlineProvider);
+      if (!hadCache && mounted) {
         setState(() {
-          _error = response.message;
+          _error = 'Failed to load capital entries';
           _isLoading = false;
         });
       }
-    } catch (e) {
+    }
+  }
+
+  /// Returns true if a cached snapshot existed and was loaded.
+  Future<bool> _loadFromCache(OfflineProvider offlineProvider) async {
+    final cachedJson = await offlineProvider.getSnapshot(_cacheKey);
+    if (cachedJson == null) return false;
+
+    final data = jsonDecode(cachedJson) as Map<String, dynamic>;
+    final response = CapitalResponse.fromJson(data);
+    if (mounted) {
       setState(() {
-        _error = 'Failed to load capital entries';
+        _entries = response.entries;
+        _totalCapital = response.totalCapital;
+        _totalCommission = response.totalCommission;
+        _actualCapital = response.actualCapital;
         _isLoading = false;
+        _error = null;
       });
     }
+    return true;
   }
 
   Future<void> _selectDateRange() async {
