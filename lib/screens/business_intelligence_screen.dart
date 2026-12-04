@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/auth_provider.dart';
+import '../providers/location_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
@@ -37,13 +39,30 @@ class _BusinessIntelligenceScreenState
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _start = DateTime(now.year, now.month, 1); // month-to-date (matches web default)
+    _start =
+        DateTime(now.year, now.month, 1); // month-to-date (matches web default)
     _end = now;
-    _load();
+    _initializeLocationAndLoad();
   }
 
   String get _sd => DateFormat('yyyy-MM-dd').format(_start);
   String get _ed => DateFormat('yyyy-MM-dd').format(_end);
+
+  /// Initialize the (app-wide) LocationProvider for this module -- it is a
+  /// no-op if the Home dashboard already loaded locations for 'sales', and
+  /// it self-hides the selector below for single-location tenants.
+  Future<void> _initializeLocationAndLoad() async {
+    if (mounted) {
+      final authProvider = context.read<AuthProvider>();
+      final locationProvider = context.read<LocationProvider>();
+      final userLocationId = authProvider.user?.locationId;
+      await locationProvider.initialize(
+        moduleId: 'sales',
+        userLocationId: userLocationId,
+      );
+    }
+    await _load();
+  }
 
   Future<void> _load() async {
     setState(() {
@@ -51,11 +70,28 @@ class _BusinessIntelligenceScreenState
       _error = null;
     });
 
+    final selectedLocationId = mounted
+        ? context.read<LocationProvider>().selectedLocation?.locationId
+        : null;
+
     final results = await Future.wait([
-      _api.getBiTopItems(startDate: _sd, endDate: _ed, sortBy: 'revenue', limit: 15),
-      _api.getBiPeriodComparison(startDate: _sd, endDate: _ed, limit: 10),
-      _api.getBiSlowMoving(days: 30, limit: 50),
-      _api.getBiStockSuggestions(startDate: _sd, endDate: _ed, limit: 50),
+      _api.getBiTopItems(
+          startDate: _sd,
+          endDate: _ed,
+          sortBy: 'revenue',
+          limit: 15,
+          locationId: selectedLocationId),
+      _api.getBiPeriodComparison(
+          startDate: _sd,
+          endDate: _ed,
+          limit: 10,
+          locationId: selectedLocationId),
+      _api.getBiSlowMoving(days: 30, limit: 50, locationId: selectedLocationId),
+      _api.getBiStockSuggestions(
+          startDate: _sd,
+          endDate: _ed,
+          limit: 50,
+          locationId: selectedLocationId),
     ]);
 
     if (!mounted) return;
@@ -119,10 +155,68 @@ class _BusinessIntelligenceScreenState
       ),
       body: Column(
         children: [
+          _locationBar(isDark),
           _dateBar(isDark),
           Expanded(child: _body(isDark)),
         ],
       ),
+    );
+  }
+
+  // ── Stock location selector ──────────────────────────────────────────────
+  // Self-hides for single-location tenants, same as Home's dashboard switcher.
+  Widget _locationBar(bool isDark) {
+    return Consumer<LocationProvider>(
+      builder: (context, locationProvider, child) {
+        if (!locationProvider.hasMultipleLocations) {
+          return const SizedBox.shrink();
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          color: isDark ? AppColors.darkCard : Colors.white,
+          child: Row(
+            children: [
+              const Icon(Icons.store, color: AppColors.primary, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: locationProvider.selectedLocation?.locationId,
+                    isExpanded: true,
+                    hint: Text(
+                      'Select Location',
+                      style: TextStyle(color: _muted(isDark)),
+                    ),
+                    style: TextStyle(
+                      color: _strong(isDark),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    dropdownColor: isDark ? AppColors.darkCard : Colors.white,
+                    icon: Icon(Icons.arrow_drop_down, color: _muted(isDark)),
+                    items: locationProvider.allowedLocations.map((location) {
+                      return DropdownMenuItem<int>(
+                        value: location.locationId,
+                        child: Text(location.locationName),
+                      );
+                    }).toList(),
+                    onChanged: (newLocationId) async {
+                      if (newLocationId == null) return;
+                      final newLocation = locationProvider.allowedLocations
+                          .firstWhere((loc) => loc.locationId == newLocationId);
+                      await locationProvider.selectLocation(newLocation);
+                      // Refetch BI data scoped to the newly selected location.
+                      await _load();
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -135,7 +229,8 @@ class _BusinessIntelligenceScreenState
       child: Align(
         alignment: Alignment.centerLeft,
         child: ActionChip(
-          avatar: const Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.primary),
+          avatar: const Icon(Icons.calendar_today_rounded,
+              size: 16, color: AppColors.primary),
           label: Text('${fmt.format(_start)} – ${fmt.format(_end)}'),
           onPressed: _pickRange,
         ),
@@ -154,7 +249,8 @@ class _BusinessIntelligenceScreenState
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(_error!, textAlign: TextAlign.center,
+              child: Text(_error!,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.error)),
             ),
             const SizedBox(height: 16),
@@ -183,10 +279,17 @@ class _BusinessIntelligenceScreenState
   // ── KPI summary cards ──────────────────────────────────────────────────────
   Widget _kpiRow(bool isDark) {
     final kpis = [
-      _Kpi('Revenue', _fmtMoney(_summary(_topItems, 'total_revenue')), Icons.payments_rounded, AppColors.primary),
-      _Kpi('Items Sold', '${_summary(_topItems, 'item_count').toInt()}', Icons.inventory_2_rounded, AppColors.success),
-      _Kpi('Slow-Moving', '${_summary(_slowMoving, 'total_idle_items').toInt()}', Icons.hourglass_bottom_rounded, AppColors.warning),
-      _Kpi('To Restock', '${_summary(_stockSugg, 'items_to_restock').toInt()}', Icons.add_shopping_cart_rounded, AppColors.error),
+      _Kpi('Revenue', _fmtMoney(_summary(_topItems, 'total_revenue')),
+          Icons.payments_rounded, AppColors.primary),
+      _Kpi('Items Sold', '${_summary(_topItems, 'item_count').toInt()}',
+          Icons.inventory_2_rounded, AppColors.success),
+      _Kpi(
+          'Slow-Moving',
+          '${_summary(_slowMoving, 'total_idle_items').toInt()}',
+          Icons.hourglass_bottom_rounded,
+          AppColors.warning),
+      _Kpi('To Restock', '${_summary(_stockSugg, 'items_to_restock').toInt()}',
+          Icons.add_shopping_cart_rounded, AppColors.error),
     ];
     return GridView.count(
       crossAxisCount: 2,
@@ -226,7 +329,9 @@ class _BusinessIntelligenceScreenState
                 Text(k.label,
                     style: TextStyle(
                         fontSize: 11,
-                        color: isDark ? AppColors.darkTextLight : AppColors.textLight)),
+                        color: isDark
+                            ? AppColors.darkTextLight
+                            : AppColors.textLight)),
                 const SizedBox(height: 2),
                 Text(k.value,
                     maxLines: 1,
@@ -244,7 +349,8 @@ class _BusinessIntelligenceScreenState
   }
 
   // ── Section shell ──────────────────────────────────────────────────────────
-  Widget _section(bool isDark, String title, IconData icon, List<Widget> children) {
+  Widget _section(
+      bool isDark, String title, IconData icon, List<Widget> children) {
     return Container(
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
@@ -274,7 +380,9 @@ class _BusinessIntelligenceScreenState
               child: Text('No data for this period',
                   style: TextStyle(
                       fontSize: 13,
-                      color: isDark ? AppColors.darkTextLight : AppColors.textLight)),
+                      color: isDark
+                          ? AppColors.darkTextLight
+                          : AppColors.textLight)),
             )
           else
             ...children,
@@ -284,7 +392,8 @@ class _BusinessIntelligenceScreenState
     );
   }
 
-  Color _muted(bool isDark) => isDark ? AppColors.darkTextLight : AppColors.textLight;
+  Color _muted(bool isDark) =>
+      isDark ? AppColors.darkTextLight : AppColors.textLight;
   Color _strong(bool isDark) => isDark ? AppColors.darkText : AppColors.text;
 
   // ── Top Performers ─────────────────────────────────────────────────────────
@@ -307,7 +416,8 @@ class _BusinessIntelligenceScreenState
               SizedBox(
                 width: 26,
                 child: Text('#${r['rank']}',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: _muted(isDark))),
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: _muted(isDark))),
               ),
               Expanded(
                 child: Column(
@@ -316,8 +426,11 @@ class _BusinessIntelligenceScreenState
                     Text('${r['item_name'] ?? ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w600, color: _strong(isDark))),
-                    Text('${r['category'] ?? ''} · ${(r['quantity'] as num?)?.toInt() ?? 0} sold',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: _strong(isDark))),
+                    Text(
+                        '${r['category'] ?? ''} · ${(r['quantity'] as num?)?.toInt() ?? 0} sold',
                         style: TextStyle(fontSize: 11, color: _muted(isDark))),
                   ],
                 ),
@@ -326,9 +439,12 @@ class _BusinessIntelligenceScreenState
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(_fmtMoney((r['revenue'] as num?) ?? 0),
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary)),
                   Text('Profit ${_money.format((r['profit'] as num?) ?? 0)}',
-                      style: const TextStyle(fontSize: 11, color: AppColors.success)),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.success)),
                 ],
               ),
             ],
@@ -344,7 +460,8 @@ class _BusinessIntelligenceScreenState
             ),
           ),
           const SizedBox(height: 3),
-          Text('${share.toStringAsFixed(1)}% of revenue · ${margin.toStringAsFixed(1)}% margin',
+          Text(
+              '${share.toStringAsFixed(1)}% of revenue · ${margin.toStringAsFixed(1)}% margin',
               style: TextStyle(fontSize: 10, color: _muted(isDark))),
         ],
       ),
@@ -354,7 +471,10 @@ class _BusinessIntelligenceScreenState
   // ── Period Comparison ────────────────────────────────────────────────────────
   Widget _periodComparison(bool isDark) {
     final rows = _rows(_periodCmp);
-    return _section(isDark, 'Period Comparison (vs previous)', Icons.compare_arrows_rounded,
+    return _section(
+        isDark,
+        'Period Comparison (vs previous)',
+        Icons.compare_arrows_rounded,
         rows.map((r) => _cmpRow(r, isDark)).toList());
   }
 
@@ -372,8 +492,10 @@ class _BusinessIntelligenceScreenState
                 Text('${r['item_name'] ?? ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w600, color: _strong(isDark))),
-                Text('Qty ${(r['current_quantity'] as num?)?.toInt() ?? 0} vs ${(r['previous_quantity'] as num?)?.toInt() ?? 0}',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: _strong(isDark))),
+                Text(
+                    'Qty ${(r['current_quantity'] as num?)?.toInt() ?? 0} vs ${(r['previous_quantity'] as num?)?.toInt() ?? 0}',
                     style: TextStyle(fontSize: 11, color: _muted(isDark))),
               ],
             ),
@@ -398,9 +520,11 @@ class _BusinessIntelligenceScreenState
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(up ? Icons.arrow_drop_up : Icons.arrow_drop_down, size: 16, color: color),
+          Icon(up ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+              size: 16, color: color),
           Text('$label ${pct.abs().toStringAsFixed(0)}%',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+              style: TextStyle(
+                  fontSize: 11, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );
@@ -434,8 +558,10 @@ class _BusinessIntelligenceScreenState
                 Text('${r['item_name'] ?? ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w600, color: _strong(isDark))),
-                Text('Stock ${(r['stock_qty'] as num?)?.toInt() ?? 0} · ${_fmtMoney((r['stock_value'] as num?) ?? 0)}',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: _strong(isDark))),
+                Text(
+                    'Stock ${(r['stock_qty'] as num?)?.toInt() ?? 0} · ${_fmtMoney((r['stock_value'] as num?) ?? 0)}',
                     style: TextStyle(fontSize: 11, color: _muted(isDark))),
               ],
             ),
@@ -449,7 +575,10 @@ class _BusinessIntelligenceScreenState
   // ── Stock Suggestions ──────────────────────────────────────────────────────
   Widget _stockSuggestionsSection(bool isDark) {
     final rows = _rows(_stockSugg);
-    return _section(isDark, 'Stock Suggestions (reorder)', Icons.add_shopping_cart_rounded,
+    return _section(
+        isDark,
+        'Stock Suggestions (reorder)',
+        Icons.add_shopping_cart_rounded,
         rows.map((r) => _suggRow(r, isDark)).toList());
   }
 
@@ -474,8 +603,10 @@ class _BusinessIntelligenceScreenState
                 Text('${r['item_name'] ?? ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w600, color: _strong(isDark))),
-                Text('Stock ${(r['stock_qty'] as num?)?.toInt() ?? 0} · '
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: _strong(isDark))),
+                Text(
+                    'Stock ${(r['stock_qty'] as num?)?.toInt() ?? 0} · '
                     '${daysLeft == null ? '—' : '$daysLeft d left'} · '
                     '${((r['daily_velocity'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)}/day',
                     style: TextStyle(fontSize: 11, color: _muted(isDark))),
@@ -501,7 +632,8 @@ class _BusinessIntelligenceScreenState
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(text,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w600, color: color)),
     );
   }
 }
