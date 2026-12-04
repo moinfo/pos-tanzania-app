@@ -73,87 +73,87 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 reports: [
                   _ReportItem(
                     type: ReportType.summaryRevenues,
-                    permission: PermissionIds.reportsRevenues,
+                    permission: PermissionIds.reportsSummaryRevenues,
                   ),
                   _ReportItem(
                     type: ReportType.summaryProfits,
-                    permission: PermissionIds.reportsProfits,
+                    permission: PermissionIds.reportsSummaryProfits,
                   ),
                   _ReportItem(
                     type: ReportType.summarySales,
-                    permission: PermissionIds.reportsSales,
+                    permission: PermissionIds.reportsSummarySales,
                   ),
                   _ReportItem(
                     type: ReportType.summaryItems,
-                    permission: PermissionIds.reportsItems,
+                    permission: PermissionIds.reportsSummaryItems,
                   ),
                   _ReportItem(
                     type: ReportType.summaryTurnovers,
-                    permission: PermissionIds.reportsTurnovers,
+                    permission: PermissionIds.reportsSummaryTurnovers,
                   ),
                   _ReportItem(
                     type: ReportType.summaryMargins,
-                    permission: PermissionIds.reportsMargins,
+                    permission: PermissionIds.reportsSummaryMargins,
                   ),
                   _ReportItem(
                     type: ReportType.summaryCategories,
-                    permission: PermissionIds.reportsCategories,
+                    permission: PermissionIds.reportsSummaryCategories,
                   ),
                   _ReportItem(
                     type: ReportType.summaryTakings,
-                    permission: PermissionIds.reportsTakings,
+                    permission: PermissionIds.reportsSummaryTakings,
                   ),
                   _ReportItem(
                     type: ReportType.summaryGains,
-                    permission: PermissionIds.reportsGains,
+                    permission: PermissionIds.reportsSummaryGains,
                   ),
                   _ReportItem(
                     type: ReportType.summaryCustomers,
-                    permission: PermissionIds.reportsCustomers,
+                    permission: PermissionIds.reportsSummaryCustomers,
                   ),
                   _ReportItem(
                     type: ReportType.summaryEmployees,
-                    permission: PermissionIds.reportsEmployees,
+                    permission: PermissionIds.reportsSummaryEmployees,
                   ),
                   _ReportItem(
                     type: ReportType.summaryPayments,
-                    permission: PermissionIds.reportsPayments,
+                    permission: PermissionIds.reportsSummaryPayments,
                   ),
                   _ReportItem(
                     type: ReportType.summaryExpenses,
-                    permission: PermissionIds.reports,
+                    permission: PermissionIds.reportsSummaryExpenses,
                   ),
                   _ReportItem(
                     type: ReportType.summaryDiscounts,
-                    permission: PermissionIds.reportsDiscounts,
+                    permission: PermissionIds.reportsSummaryDiscounts,
                   ),
                   _ReportItem(
                     type: ReportType.summaryTaxes,
-                    permission: PermissionIds.reportsTaxes,
+                    permission: PermissionIds.reportsSummaryTaxes,
                   ),
                   _ReportItem(
                     type: ReportType.summarySalesTaxes,
-                    permission: PermissionIds.reportsSalesTaxes,
+                    permission: PermissionIds.reportsSummarySalesTaxes,
                   ),
                   _ReportItem(
                     type: ReportType.summarySuppliers,
-                    permission: PermissionIds.reportsSuppliers,
+                    permission: PermissionIds.reportsSummarySuppliers,
                   ),
                   _ReportItem(
                     type: ReportType.summarySalesMonthly,
-                    permission: PermissionIds.reportsMonthly,
+                    permission: PermissionIds.reportsSummaryMonthly,
                   ),
                   _ReportItem(
                     type: ReportType.summaryProfitMonthly,
-                    permission: PermissionIds.reportsMonths,
+                    permission: PermissionIds.reportsSummaryMonths,
                   ),
                   _ReportItem(
                     type: ReportType.summarySalesYearly,
-                    permission: PermissionIds.reportsYearly,
+                    permission: PermissionIds.reportsSummaryYearly,
                   ),
                   _ReportItem(
                     type: ReportType.summaryProfitYearly,
-                    permission: PermissionIds.reportsAnnuals,
+                    permission: PermissionIds.reportsSummaryAnnuals,
                   ),
                 ],
               ),
@@ -168,23 +168,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 reports: [
                   _ReportItem(
                     type: ReportType.detailedSales,
-                    permission: PermissionIds.reportsSales,
+                    permission: PermissionIds.reportsDetailedSales,
                   ),
                   _ReportItem(
                     type: ReportType.detailedReceivings,
-                    permission: PermissionIds.reportsReceivings,
+                    permission: PermissionIds.reportsDetailedReceivings,
                   ),
                   _ReportItem(
                     type: ReportType.detailedCustomers,
-                    permission: PermissionIds.reportsCustomers,
+                    permission: PermissionIds.reportsSpecificCustomers,
                   ),
                   _ReportItem(
                     type: ReportType.detailedEmployees,
-                    permission: PermissionIds.reportsEmployees,
+                    permission: PermissionIds.reportsSpecificEmployees,
                   ),
                   _ReportItem(
                     type: ReportType.detailedDiscounts,
-                    permission: PermissionIds.reportsDiscounts,
+                    permission: PermissionIds.reportsSpecificDiscounts,
                   ),
                 ],
               ),
@@ -199,11 +199,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 reports: [
                   _ReportItem(
                     type: ReportType.inventorySummary,
-                    permission: PermissionIds.reportsInventory,
+                    permission: PermissionIds.reportsInventorySummary,
                   ),
                   _ReportItem(
                     type: ReportType.inventoryLow,
-                    permission: PermissionIds.reportsInventory,
+                    permission: PermissionIds.reportsInventoryLow,
                   ),
                 ],
               ),
@@ -218,87 +218,87 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 reports: [
                   _ReportItem(
                     type: ReportType.graphicalRevenues,
-                    permission: PermissionIds.reportsRevenues,
+                    permission: PermissionIds.reportsGraphicalRevenues,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalProfits,
-                    permission: PermissionIds.reportsProfits,
+                    permission: PermissionIds.reportsGraphicalProfits,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalSales,
-                    permission: PermissionIds.reportsSales,
+                    permission: PermissionIds.reportsGraphicalSales,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalItems,
-                    permission: PermissionIds.reportsItems,
+                    permission: PermissionIds.reportsGraphicalItems,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalTurnovers,
-                    permission: PermissionIds.reportsTurnovers,
+                    permission: PermissionIds.reportsGraphicalTurnovers,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalMargins,
-                    permission: PermissionIds.reportsMargins,
+                    permission: PermissionIds.reportsGraphicalMargins,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalCategories,
-                    permission: PermissionIds.reportsCategories,
+                    permission: PermissionIds.reportsGraphicalCategories,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalTakings,
-                    permission: PermissionIds.reportsTakings,
+                    permission: PermissionIds.reportsGraphicalTakings,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalGains,
-                    permission: PermissionIds.reportsGains,
+                    permission: PermissionIds.reportsGraphicalGains,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalCustomers,
-                    permission: PermissionIds.reportsCustomers,
+                    permission: PermissionIds.reportsGraphicalCustomers,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalEmployees,
-                    permission: PermissionIds.reportsEmployees,
+                    permission: PermissionIds.reportsGraphicalEmployees,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalPayments,
-                    permission: PermissionIds.reportsPayments,
+                    permission: PermissionIds.reportsGraphicalPayments,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalExpenses,
-                    permission: PermissionIds.reports,
+                    permission: PermissionIds.reportsGraphicalExpenses,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalDiscounts,
-                    permission: PermissionIds.reportsDiscounts,
+                    permission: PermissionIds.reportsGraphicalDiscounts,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalTaxes,
-                    permission: PermissionIds.reportsTaxes,
+                    permission: PermissionIds.reportsGraphicalTaxes,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalSalesTaxes,
-                    permission: PermissionIds.reportsSalesTaxes,
+                    permission: PermissionIds.reportsGraphicalSalesTaxes,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalSuppliers,
-                    permission: PermissionIds.reportsSuppliers,
+                    permission: PermissionIds.reportsGraphicalSuppliers,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalSalesMonthly,
-                    permission: PermissionIds.reportsMonthly,
+                    permission: PermissionIds.reportsGraphicalMonthly,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalProfitMonthly,
-                    permission: PermissionIds.reportsMonths,
+                    permission: PermissionIds.reportsGraphicalMonths,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalSalesYearly,
-                    permission: PermissionIds.reportsYearly,
+                    permission: PermissionIds.reportsGraphicalYearly,
                   ),
                   _ReportItem(
                     type: ReportType.graphicalProfitYearly,
-                    permission: PermissionIds.reportsAnnuals,
+                    permission: PermissionIds.reportsGraphicalAnnuals,
                   ),
                 ],
               ),
@@ -369,8 +369,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     // Filter reports based on permissions, then by the search query.
     final availableReports = reports.where((report) {
-      final hasPermission = permissionProvider.hasPermission(report.permission) ||
-          permissionProvider.hasModulePermission(report.permission);
+      final hasPermission =
+          permissionProvider.hasPermission(report.permission) ||
+              permissionProvider.hasModulePermission(report.permission);
       if (!hasPermission) return false;
       return _query.isEmpty ||
           report.type.displayName.toLowerCase().contains(_query);

@@ -553,36 +553,73 @@ class PermissionIds {
       'lipa_namba_delete_transaction';
   static const String lipaNambaFees = 'lipa_namba_fees';
 
-  // Reports sub-permissions
-  static const String reportsCustomers = 'reports_customers';
-  static const String reportsReceivings = 'reports_receivings';
-  static const String reportsItems = 'reports_items';
-  static const String reportsInventory = 'reports_inventory';
-  static const String reportsEmployees = 'reports_employees';
-  static const String reportsSuppliers = 'reports_suppliers';
-  static const String reportsSales = 'reports_sales';
-  static const String reportsDiscounts = 'reports_discounts';
-  static const String reportsTaxes = 'reports_taxes';
-  static const String reportsCategories = 'reports_categories';
-  static const String reportsPayments = 'reports_payments';
-  // reportsSales (above) actually gates web's broader "Transactions" report
-  // (summary_sales/detailed_sales on both web and this mobile API) -- these
-  // are the real, narrower Sales/Profit-focused reports, each its own
-  // permission on web.
-  static const String reportsSalesTaxes = 'reports_sales_taxes';
-  static const String reportsRevenues = 'reports_revenues'; // the real "Sales" report
-  static const String reportsProfits = 'reports_profits';
-  static const String reportsTurnovers = 'reports_turnovers'; // "Item Sales"
-  static const String reportsMargins = 'reports_margins'; // "Item Profit"
-  static const String reportsTakings = 'reports_takings'; // "Category Sales"
-  static const String reportsGains = 'reports_gains'; // "Category Profit"
-  // Fixed-granularity Sales/Profit x Monthly/Yearly views -- same underlying
-  // revenues/profits data as above, just a forced week/month bucketing. See
-  // api/Reports.php's summary_sales_monthly/yearly, summary_profit_monthly/yearly.
-  static const String reportsMonthly = 'reports_monthly'; // Sales - Monthly
-  static const String reportsYearly = 'reports_yearly'; // Sales - Yearly
-  static const String reportsMonths = 'reports_months'; // Profit - Monthly
-  static const String reportsAnnuals = 'reports_annuals'; // Profit - Yearly
+  // Reports sub-permissions -- each report has its own grant on web, named
+  // reports_summary_<key> / reports_graphical_<key> (see backend's
+  // report_helper.php::get_report_keys() and views/reports/listing.php).
+  // A single permission per key (e.g. 'reports_revenues') was tried here
+  // before, but that matches neither naming scheme, so every tile gated by
+  // one of these old constants silently disappeared for any employee who
+  // didn't *also* happen to hold some other permission with a matching
+  // prefix -- only 'reports' (the Reports tab itself) and reports_inventory_*
+  // (a lucky startsWith('reports_inventory_') module-prefix match) still
+  // worked. Summary and graphical versions of the same report are distinct
+  // grants on web, so they need distinct constants here too.
+  static const String reportsSummaryCategories = 'reports_summary_categories';
+  static const String reportsSummaryCustomers = 'reports_summary_customers';
+  static const String reportsSummaryDiscounts = 'reports_summary_discounts';
+  static const String reportsSummaryEmployees = 'reports_summary_employees';
+  static const String reportsSummaryExpenses =
+      'reports_summary_expenses_categories';
+  static const String reportsSummaryGains = 'reports_summary_gains';
+  static const String reportsSummaryItems = 'reports_summary_items';
+  static const String reportsSummaryMargins = 'reports_summary_margins';
+  static const String reportsSummaryPayments = 'reports_summary_payments';
+  static const String reportsSummaryProfits = 'reports_summary_profits';
+  static const String reportsSummaryRevenues = 'reports_summary_revenues';
+  static const String reportsSummarySales = 'reports_summary_sales';
+  static const String reportsSummarySalesTaxes = 'reports_summary_sales_taxes';
+  static const String reportsSummarySuppliers = 'reports_summary_suppliers';
+  static const String reportsSummaryTakings = 'reports_summary_takings';
+  static const String reportsSummaryTaxes = 'reports_summary_taxes';
+  static const String reportsSummaryTurnovers = 'reports_summary_turnovers';
+  static const String reportsSummaryMonthly = 'reports_summary_monthly';
+  static const String reportsSummaryMonths = 'reports_summary_months';
+  static const String reportsSummaryYearly = 'reports_summary_yearly';
+  static const String reportsSummaryAnnuals = 'reports_summary_annuals';
+
+  static const String reportsGraphicalCategories =
+      'reports_graphical_categories';
+  static const String reportsGraphicalCustomers = 'reports_graphical_customers';
+  static const String reportsGraphicalDiscounts = 'reports_graphical_discounts';
+  static const String reportsGraphicalEmployees = 'reports_graphical_employees';
+  static const String reportsGraphicalExpenses =
+      'reports_graphical_expenses_categories';
+  static const String reportsGraphicalGains = 'reports_graphical_gains';
+  static const String reportsGraphicalItems = 'reports_graphical_items';
+  static const String reportsGraphicalMargins = 'reports_graphical_margins';
+  static const String reportsGraphicalPayments = 'reports_graphical_payments';
+  static const String reportsGraphicalProfits = 'reports_graphical_profits';
+  static const String reportsGraphicalRevenues = 'reports_graphical_revenues';
+  static const String reportsGraphicalSales = 'reports_graphical_sales';
+  static const String reportsGraphicalSalesTaxes =
+      'reports_graphical_sales_taxes';
+  static const String reportsGraphicalSuppliers = 'reports_graphical_suppliers';
+  static const String reportsGraphicalTakings = 'reports_graphical_takings';
+  static const String reportsGraphicalTaxes = 'reports_graphical_taxes';
+  static const String reportsGraphicalTurnovers = 'reports_graphical_turnovers';
+  static const String reportsGraphicalMonthly = 'reports_graphical_monthly';
+  static const String reportsGraphicalMonths = 'reports_graphical_months';
+  static const String reportsGraphicalYearly = 'reports_graphical_yearly';
+  static const String reportsGraphicalAnnuals = 'reports_graphical_annuals';
+
+  static const String reportsDetailedSales = 'reports_detailed_sales';
+  static const String reportsDetailedReceivings = 'reports_detailed_receivings';
+  static const String reportsSpecificCustomers = 'reports_specific_customers';
+  static const String reportsSpecificEmployees = 'reports_specific_employees';
+  static const String reportsSpecificDiscounts = 'reports_specific_discounts';
+
+  static const String reportsInventorySummary = 'reports_inventory_summary';
+  static const String reportsInventoryLow = 'reports_inventory_low';
 
   // Stock Tracking sub-permissions (uses items_stock permission)
   static const String stockTracking = 'items_stock';
