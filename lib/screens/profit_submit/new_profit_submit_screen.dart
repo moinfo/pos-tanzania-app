@@ -376,6 +376,17 @@ class _NewProfitSubmitScreenState extends State<NewProfitSubmitScreen> {
       return;
     }
 
+    final stockLocationId = widget.profit?.stockLocationId ?? widget.stockLocationId;
+    if (stockLocationId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No stock location set for this submission'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -422,7 +433,7 @@ class _NewProfitSubmitScreenState extends State<NewProfitSubmitScreen> {
         amount: double.parse(_amountController.text),
         date: _dateController.text,
         supervisorId: int.parse(_selectedSupervisorId!),
-        stockLocationId: widget.profit?.stockLocationId ?? widget.stockLocationId ?? 1,
+        stockLocationId: stockLocationId,
         picFile: encodedFile,
       );
 
@@ -578,6 +589,51 @@ class _NewProfitSubmitScreenState extends State<NewProfitSubmitScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              // Stock Location (fixed for this submission -- set by the
+                              // location picker on the list screen, or inherited from the
+                              // submission being edited)
+                              TextFormField(
+                                key: const ValueKey('stock_location_display'),
+                                initialValue: widget.profit?.locationName ??
+                                    widget.stockLocationName ??
+                                    'Unknown',
+                                readOnly: true,
+                                style: TextStyle(
+                                  color: isDark ? AppColors.darkText : AppColors.text,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: 'Stock Location',
+                                  labelStyle: TextStyle(
+                                    color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                                  ),
+                                  prefixIcon: const Icon(
+                                    Icons.location_on,
+                                    color: AppColors.primary,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: isDark
+                                          ? AppColors.darkCard.withOpacity(0.5)
+                                          : Colors.grey.shade300,
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: isDark
+                                          ? AppColors.darkCard.withOpacity(0.5)
+                                          : Colors.grey.shade300,
+                                    ),
+                                  ),
+                                  filled: true,
+                                  fillColor: isDark
+                                      ? AppColors.darkCard.withOpacity(0.3)
+                                      : Colors.grey.shade50,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+
                               // Amount
                               TextFormField(
                                 controller: _amountController,
