@@ -113,13 +113,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _initializeDashboard() async {
-    final currentClient = ApiService.currentClient;
-    final hasCommissionDashboard =
-        currentClient?.features.hasCommissionDashboard ?? false;
-    final clientId = currentClient?.id ?? 'sada';
-
-    // Initialize location provider for Leruma and Come and Save
-    if ((hasCommissionDashboard || clientId == 'come_and_save') && mounted) {
+    // Initialize location provider for every client -- it already self-hides
+    // (hasMultipleLocations) for tenants with a single stock location, so
+    // this is safe to always load rather than gating by client id.
+    if (mounted) {
       final authProvider = context.read<AuthProvider>();
       final locationProvider = context.read<LocationProvider>();
       // Pass user's location_id to use as default
@@ -180,6 +177,12 @@ class _HomeScreenState extends State<HomeScreen> {
     // Format selected date for API
     final dateString = DateFormat('yyyy-MM-dd').format(_selectedDate);
 
+    // Scope the summary to the selected location, same as Come & Save --
+    // null (no location, or a single-location tenant) means tenant-wide,
+    // unchanged from before this filter existed.
+    final locationProvider = context.read<LocationProvider>();
+    final selectedLocationId = locationProvider.selectedLocation?.locationId;
+
     // Transactions-only tenants (Demo Wakala and similar) have no stock
     // location, so the sales cards below never render (gated on
     // hasLocation) -- without this, the Home tab is just a blank page
@@ -205,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Get summary for selected date
     final summaryResponse = await _apiService.getCashSubmitTodaySummary(
       date: dateString,
+      locationId: selectedLocationId,
     );
 
     // Get contracts for unpaid calculation
@@ -562,94 +566,91 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Location Selector (Leruma and Come and Save - for users with multiple locations)
-              if ((ApiService.currentClient?.features.hasCommissionDashboard ??
-                      false) ||
-                  (ApiService.currentClient?.id == 'come_and_save'))
-                Consumer<LocationProvider>(
-                  builder: (context, locationProvider, child) {
-                    // Only show if user has multiple locations
-                    if (!locationProvider.hasMultipleLocations) {
-                      return const SizedBox.shrink();
-                    }
+              // Location Selector -- any client, shown only for users with
+              // multiple stock locations (hasMultipleLocations below).
+              Consumer<LocationProvider>(
+                builder: (context, locationProvider, child) {
+                  // Only show if user has multiple locations
+                  if (!locationProvider.hasMultipleLocations) {
+                    return const SizedBox.shrink();
+                  }
 
-                    return Column(
-                      children: [
-                        GlassmorphicCard(
-                          isDark: isDark,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.store,
-                                color: isDark
-                                    ? AppColors.brandPrimary
-                                    : AppColors.brandPrimary,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<int>(
-                                    value: locationProvider
-                                        .selectedLocation?.locationId,
-                                    isExpanded: true,
-                                    hint: Text(
-                                      'Select Location',
-                                      style: TextStyle(
-                                        color: isDark
-                                            ? AppColors.darkTextLight
-                                            : AppColors.textLight,
-                                      ),
-                                    ),
+                  return Column(
+                    children: [
+                      GlassmorphicCard(
+                        isDark: isDark,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.store,
+                              color: isDark
+                                  ? AppColors.brandPrimary
+                                  : AppColors.brandPrimary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<int>(
+                                  value: locationProvider
+                                      .selectedLocation?.locationId,
+                                  isExpanded: true,
+                                  hint: Text(
+                                    'Select Location',
                                     style: TextStyle(
-                                      color: isDark
-                                          ? AppColors.darkText
-                                          : AppColors.text,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    dropdownColor: isDark
-                                        ? AppColors.darkSurface
-                                        : Colors.white,
-                                    icon: Icon(
-                                      Icons.arrow_drop_down,
                                       color: isDark
                                           ? AppColors.darkTextLight
                                           : AppColors.textLight,
                                     ),
-                                    items: locationProvider.allowedLocations
-                                        .map((location) {
-                                      return DropdownMenuItem<int>(
-                                        value: location.locationId,
-                                        child: Text(location.locationName),
-                                      );
-                                    }).toList(),
-                                    onChanged: (newLocationId) async {
-                                      if (newLocationId != null) {
-                                        final newLocation = locationProvider
-                                            .allowedLocations
-                                            .firstWhere((loc) =>
-                                                loc.locationId ==
-                                                newLocationId);
-                                        await locationProvider
-                                            .selectLocation(newLocation);
-                                        // Reload dashboard with new location
-                                        await _loadDashboardData();
-                                      }
-                                    },
                                   ),
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? AppColors.darkText
+                                        : AppColors.text,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  dropdownColor: isDark
+                                      ? AppColors.darkSurface
+                                      : Colors.white,
+                                  icon: Icon(
+                                    Icons.arrow_drop_down,
+                                    color: isDark
+                                        ? AppColors.darkTextLight
+                                        : AppColors.textLight,
+                                  ),
+                                  items: locationProvider.allowedLocations
+                                      .map((location) {
+                                    return DropdownMenuItem<int>(
+                                      value: location.locationId,
+                                      child: Text(location.locationName),
+                                    );
+                                  }).toList(),
+                                  onChanged: (newLocationId) async {
+                                    if (newLocationId != null) {
+                                      final newLocation = locationProvider
+                                          .allowedLocations
+                                          .firstWhere((loc) =>
+                                              loc.locationId == newLocationId);
+                                      await locationProvider
+                                          .selectLocation(newLocation);
+                                      // Reload dashboard with new location
+                                      await _loadDashboardData();
+                                    }
+                                  },
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 16),
-                      ],
-                    );
-                  },
-                ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  );
+                },
+              ),
 
               // Dashboard Content
               if (_isLoading)
