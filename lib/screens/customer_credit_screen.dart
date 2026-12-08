@@ -1483,6 +1483,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
     final amount = double.parse(_amountController.text);
 
     // An NFC Enabled customer confirms a payment by tapping their card.
+    String? tappedCardUid;
     final nfcSettingsResponse = await _apiService.getCustomerNfcSettings(widget.customerId);
     if (nfcSettingsResponse.isSuccess && nfcSettingsResponse.data?.nfcEnabled == true) {
       final cardsResponse = await _apiService.getCustomerCards(nfcSettingsResponse.data?.parentId ?? widget.customerId);
@@ -1523,10 +1524,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
         return;
       }
 
-      await _apiService.confirmPaymentWithNfc(
-        cardUid: card.cardUid,
-        amount: amount,
-      );
+      tappedCardUid = card.cardUid;
     }
 
     // Get location provider to access selected location
@@ -1561,6 +1559,14 @@ class _PaymentDialogState extends State<PaymentDialog> {
     print('🔵 DEBUG: PaymentFormData JSON: ${formData.toJson()}');
 
     final response = await _apiService.addCreditPayment(formData);
+
+    // Log the tap only once the payment is actually recorded.
+    if (response.isSuccess && tappedCardUid != null) {
+      await _apiService.confirmPaymentWithNfc(
+        cardUid: tappedCardUid,
+        amount: amount,
+      );
+    }
 
     print('🔵 DEBUG: Response success: ${response.isSuccess}');
     print('🔵 DEBUG: Response data: ${response.data}');

@@ -151,10 +151,16 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
 
     final amount = _amount;
 
-    // NFC gate first: for an NFC Enabled customer nothing is posted until
-    // they have tapped their card.
-    final nfcSettings = await _apiService.getCustomerNfcSettings(widget.customerId);
-    if (nfcSettings.isSuccess && nfcSettings.data?.nfcEnabled == true) {
+    // NFC gate first: for an NFC Enabled customer a Cash (1) or Bank (2)
+    // payment is not posted until they have tapped their card. Chip (3) draws
+    // on the supervisor's pre-approved pool, so it needs no tap.
+    String? tappedCardUid;
+    final nfcSettings = _paymentType == 3
+        ? null
+        : await _apiService.getCustomerNfcSettings(widget.customerId);
+    if (nfcSettings != null &&
+        nfcSettings.isSuccess &&
+        nfcSettings.data?.nfcEnabled == true) {
       final cards = await _apiService.getCustomerCards(nfcSettings.data?.parentId ?? widget.customerId);
       if (!cards.isSuccess || cards.data == null || cards.data!.isEmpty) {
         _showError('Customer is NFC Enabled but has no card linked');
@@ -181,10 +187,7 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
         return;
       }
 
-      await _apiService.confirmPaymentWithNfc(
-        cardUid: card.cardUid,
-        amount: amount,
-      );
+      tappedCardUid = card.cardUid;
     }
 
     if (!mounted) return;
@@ -202,6 +205,14 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
         requestId: _requestId,
       ),
     );
+
+    // Log the tap only once the payment is actually recorded.
+    if (response.isSuccess && tappedCardUid != null) {
+      await _apiService.confirmPaymentWithNfc(
+        cardUid: tappedCardUid,
+        amount: amount,
+      );
+    }
 
     if (!mounted) return;
 
