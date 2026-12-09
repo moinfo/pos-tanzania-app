@@ -1468,95 +1468,81 @@ class _SalesScreenState extends State<SalesScreen> {
                     ],
                   ),
                 ),
-                // Customer selector - full width above search
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: GestureDetector(
-                    onTap: _selectCustomer,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: saleProvider.selectedCustomer != null
-                            ? (isDark ? AppColors.darkCard : Colors.white)
-                            : AppColors.warning.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: saleProvider.selectedCustomer != null
-                              ? (isDark
-                                  ? Colors.grey.shade700
-                                  : Colors.grey.shade300)
-                              : AppColors.warning,
-                          width:
-                              saleProvider.selectedCustomer != null ? 1 : 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: saleProvider.selectedCustomer != null
-                                  ? AppColors.primary.withValues(alpha: 0.1)
-                                  : AppColors.warning.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              saleProvider.selectedCustomer != null
-                                  ? Icons.person
-                                  : Icons.person_add,
-                              size: 20,
-                              color: saleProvider.selectedCustomer != null
-                                  ? AppColors.primary
-                                  : AppColors.warning,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  saleProvider.selectedCustomer != null
-                                      ? 'Customer'
-                                      : 'No Customer Selected',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isDark
-                                        ? Colors.grey.shade400
-                                        : Colors.grey.shade600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  saleProvider.selectedCustomer != null
-                                      ? '${saleProvider.selectedCustomer!.firstName} ${saleProvider.selectedCustomer!.lastName}'
-                                      : 'Tap to select customer',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: saleProvider.selectedCustomer != null
-                                        ? (isDark
-                                            ? Colors.white
-                                            : Colors.black87)
-                                        : AppColors.warning,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right,
+                // Customer selector - only shown once a customer is attached
+                // (auto-prompted from _addPayment when a Credit payment is
+                // added with none selected; cash sales don't need one at all,
+                // so no banner nags for it up front here).
+                if (saleProvider.selectedCustomer != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: GestureDetector(
+                      onTap: _selectCustomer,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkCard : Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
                             color: isDark
-                                ? Colors.grey.shade500
-                                : Colors.grey.shade400,
+                                ? Colors.grey.shade700
+                                : Colors.grey.shade300,
+                            width: 1,
                           ),
-                        ],
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.person,
+                                size: 20,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Customer',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.grey.shade400
+                                          : Colors.grey.shade600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${saleProvider.selectedCustomer!.firstName} ${saleProvider.selectedCustomer!.lastName}',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          isDark ? Colors.white : Colors.black87,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right,
+                              color: isDark
+                                  ? Colors.grey.shade500
+                                  : Colors.grey.shade400,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
                 // Inline Cart Section - Leruma only (above search)
                 if (ApiService.currentClient?.id == 'leruma')
                   Consumer<SaleProvider>(
