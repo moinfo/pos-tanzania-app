@@ -16,6 +16,7 @@ import 'contract_details_screen.dart';
 import 'contract_form_screen.dart';
 import 'contract_settings_screen.dart';
 import 'contracts/contract_theme.dart';
+import '../widgets/app_bottom_navigation.dart';
 
 class ContractsScreen extends StatefulWidget {
   const ContractsScreen({super.key});
@@ -194,6 +195,7 @@ class _ContractsScreenState extends State<ContractsScreen> {
               foregroundColor: AppColors.secondary,
             )
           : null,
+      bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),
       body: _isLoading
           ? _buildSkeletonList(isDark)
           : _errorMessage != null

@@ -6,6 +6,7 @@ import '../../providers/theme_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../utils/constants.dart';
 import '../../widgets/glassmorphic_card.dart';
+import '../../widgets/app_bottom_navigation.dart';
 import 'report_view_screen.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -46,6 +47,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        title: const Text('Reports'),
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+      ),
+      bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(

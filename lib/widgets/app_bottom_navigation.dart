@@ -35,11 +35,11 @@ class AppBottomNavigation extends StatelessWidget {
 
   /// Build navigation items matching MainNavigation structure exactly
   /// IMPORTANT: Must match MainNavigation._screenConfigs order for correct index mapping
-  /// - SADA: Home, Sales, Expenses, Summary, Contracts, Reports
-  /// - Leruma: Home, Sales, Expenses, Summary, Seller, Reports
+  /// - SADA: Home, Sales, Expenses, Cash, Banking, Summary
+  /// - Leruma: Home, Sales, Expenses, Seller, Summary (own Financial Banking instead)
   List<Map<String, dynamic>> _buildNavItems() {
     final isLeruma = ApiService.currentClient?.id == 'leruma';
-    final hasContracts = ApiService.currentClient?.features.hasContracts ?? false;
+    final hasFinancialBanking = ApiService.currentClient?.features.hasFinancialBanking ?? false;
 
     final items = <Map<String, dynamic>>[
       {
@@ -57,12 +57,26 @@ class AppBottomNavigation extends StatelessWidget {
         'label': 'Expenses',
         'permission': PermissionIds.expenses,
       },
-      {
-        'icon': Icons.summarize,
-        'label': 'Summary',
-        'permission': PermissionIds.cashSubmit,
-      },
     ];
+
+    // Cash Submit - hidden for Leruma (they use their own Seller flow).
+    // Label shortened to "Cash" so it doesn't clip in the bottom nav.
+    if (!isLeruma) {
+      items.add({
+        'icon': Icons.attach_money,
+        'label': 'Cash',
+        'permission': PermissionIds.cashSubmit,
+      });
+    }
+
+    // Banking - hidden for clients using Financial Banking instead (Leruma)
+    if (!hasFinancialBanking) {
+      items.add({
+        'icon': Icons.account_balance,
+        'label': 'Banking',
+        'permission': PermissionIds.cashSubmitBanking,
+      });
+    }
 
     // Add Seller screen for Leruma only
     if (isLeruma) {
@@ -73,21 +87,15 @@ class AppBottomNavigation extends StatelessWidget {
       });
     }
 
-    // Add Contracts for clients with contracts feature (SADA)
-    if (hasContracts) {
-      items.add({
-        'icon': Icons.assignment,
-        'label': 'Contracts',
-        'permission': PermissionIds.contracts,
-      });
-    }
-
-    // Reports is available to all clients
+    // Summary - kept last in the bottom nav per request.
     items.add({
-      'icon': Icons.assessment,
-      'label': 'Reports',
-      'permission': PermissionIds.reports,
+      'icon': Icons.summarize,
+      'label': 'Summary',
+      'permission': PermissionIds.cashSubmit,
     });
+
+    // Contracts, Shops and Reports moved out of the bottom nav into the
+    // drawer only -- keep this list matching MainNavigation._buildScreenConfigs.
 
     return items;
   }

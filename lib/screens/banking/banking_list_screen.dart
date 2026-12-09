@@ -16,7 +16,6 @@ import '../../providers/theme_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/permission_provider.dart';
 import '../../services/api_service.dart';
-import '../../widgets/app_bottom_navigation.dart';
 import '../../widgets/permission_wrapper.dart';
 import '../../widgets/glassmorphic_card.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -1474,7 +1473,6 @@ class _BankingListScreenState extends State<BankingListScreen> {
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.add, color: Colors.white),
       ),
-      bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),
     );
   }
 

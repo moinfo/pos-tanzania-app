@@ -13,7 +13,6 @@ import '../providers/offline_provider.dart';
 import '../services/api_service.dart';
 import '../utils/constants.dart';
 import '../utils/formatters.dart';
-import '../widgets/app_bottom_navigation.dart';
 import '../widgets/permission_wrapper.dart';
 import '../widgets/glassmorphic_card.dart';
 import '../widgets/skeleton_loader.dart';
@@ -632,7 +631,6 @@ class _CashSubmitScreenState extends State<CashSubmitScreen> {
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.add, color: Colors.white),
       ),
-      bottomNavigationBar: const AppBottomNavigation(currentIndex: -1),
     );
   }
 
