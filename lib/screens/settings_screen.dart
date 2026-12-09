@@ -8,6 +8,7 @@ import '../providers/theme_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/offline_provider.dart';
 import '../services/biometric_service.dart';
+import '../services/pin_service.dart';
 import '../services/api_service.dart';
 import '../config/clients_config.dart';
 import '../utils/constants.dart';
@@ -23,17 +24,28 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final BiometricService _biometricService = BiometricService();
+  final PinService _pinService = PinService();
 
   bool _isBiometricAvailable = false;
   bool _isBiometricEnabled = false;
   String _biometricType = 'Biometric';
+  bool _isPinEnabled = false;
   String _currentClientName = '';
 
   @override
   void initState() {
     super.initState();
     _initializeBiometric();
+    _initializePin();
     _loadCurrentClient();
+  }
+
+  Future<void> _initializePin() async {
+    final isEnabled = await _pinService.isPinEnabled();
+    if (!mounted) return;
+    setState(() {
+      _isPinEnabled = isEnabled;
+    });
   }
 
   Future<void> _loadCurrentClient() async {
@@ -118,6 +130,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SnackBar(
             content: Text(
               'To enable biometric login, please logout and login with your password',
+            ),
+            backgroundColor: AppColors.info,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
+
+  /// Toggle quick-login PIN. Mirrors _toggleBiometric's own constraint:
+  /// disabling needs no password and works here directly, but *enabling*
+  /// needs the plaintext password (only ever cached at full-credential
+  /// login time, via the "Weka PIN ya Haraka?" prompt there) -- Settings
+  /// never has it, so it can only point the user back to that flow, exactly
+  /// like the biometric toggle already does.
+  Future<void> _togglePin(bool enable) async {
+    if (!enable) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Zima PIN ya Haraka?'),
+          content: const Text(
+            'Una uhakika unataka kuzima kuingia kwa PIN? Utahitaji '
+            'kuingia tena na password yako ili kuiweka tena.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Ghairi'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Zima'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed == true) {
+        try {
+          await _pinService.disablePin();
+          setState(() {
+            _isPinEnabled = false;
+          });
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('PIN ya haraka imezimwa'),
+                backgroundColor: AppColors.success,
+              ),
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Imeshindikana kuzima PIN: $e'),
+                backgroundColor: AppColors.error,
+              ),
+            );
+          }
+        }
+      }
+    } else {
+      // Cannot enable/change PIN from here -- need the password
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Ili kuweka au kubadilisha PIN, tafadhali toka kisha ingia '
+              'tena na password yako.',
             ),
             backgroundColor: AppColors.info,
             duration: Duration(seconds: 4),
@@ -264,6 +352,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           activeColor: AppColors.success,
                         )
                       : null,
+                ),
+                const Divider(height: 1),
+                // Quick PIN Login Toggle
+                ListTile(
+                  leading: Icon(
+                    Icons.dialpad,
+                    color: isDark ? AppColors.primary : AppColors.primary,
+                    size: 28,
+                  ),
+                  title: Text(
+                    'PIN ya Haraka',
+                    style: TextStyle(
+                      color: isDark ? AppColors.darkText : AppColors.text,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    _isPinEnabled ? 'Imewezeshwa' : 'Haijawezeshwa',
+                    style: TextStyle(
+                      color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                      fontSize: 13,
+                    ),
+                  ),
+                  trailing: Switch(
+                    value: _isPinEnabled,
+                    onChanged: _togglePin,
+                    activeColor: AppColors.success,
+                  ),
                 ),
               ],
             ),

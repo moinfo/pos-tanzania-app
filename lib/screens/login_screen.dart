@@ -11,17 +11,22 @@ import '../providers/receiving_provider.dart';
 import '../providers/sale_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/biometric_service.dart';
+import '../services/pin_service.dart';
 import '../services/api_service.dart';
 import '../utils/platform_rules.dart';
 import '../utils/constants.dart';
 import '../widgets/glassmorphic_card.dart';
 import '../widgets/offline_indicator.dart';
+import '../widgets/christmas_hat.dart';
+import '../widgets/falling_confetti.dart';
 import '../config/clients_config.dart';
 import 'main_navigation.dart';
 import 'client_selector_screen.dart';
 import 'landing/landing_screen.dart';
 import 'register_screen.dart';
 import 'portal/portal_dashboard_screen.dart';
+import 'pin_setup_screen.dart';
+import 'pin_login_screen.dart';
 import '../services/customer_api_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -36,11 +41,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final BiometricService _biometricService = BiometricService();
+  final PinService _pinService = PinService();
 
   bool _obscurePassword = true;
   bool _isBiometricAvailable = false;
   bool _isBiometricEnabled = false;
   String _biometricType = 'Biometric';
+  bool _isPinEnabled = false;
+  String? _pinUsername;
   String _appVersion = '';
 
   @override
@@ -72,6 +80,7 @@ class _LoginScreenState extends State<LoginScreen> {
     await ApiService.getCurrentClient();
     await _checkBiometricAvailability();
     await _checkIfBiometricEnabled();
+    await _checkIfPinEnabled();
     await _loadAppVersion();
   }
 
@@ -103,6 +112,17 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  /// Check if a quick-login PIN has been set up on this device
+  Future<void> _checkIfPinEnabled() async {
+    final isEnabled = await _pinService.isPinEnabled();
+    final username = isEnabled ? await _pinService.getUsername() : null;
+    if (!mounted) return;
+    setState(() {
+      _isPinEnabled = isEnabled;
+      _pinUsername = username;
+    });
+  }
+
   /// Handle password login
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
@@ -119,22 +139,16 @@ class _LoginScreenState extends State<LoginScreen> {
         await _offerBiometricEnrollment();
       }
 
-      // Retry the offline master-data sync (items/customers/...) now that
-      // we have a fresh token -- if OfflineProvider's own sync at app
-      // launch ran before login (no token yet, or a stale one), it failed
-      // silently and never recorded a timestamp, so this re-attempt is the
-      // only thing that actually populates the cache for this session.
-      unawaited(context.read<OfflineProvider>().syncMasterData());
-
-      // Initialize location provider after successful login
-      final locationProvider = context.read<LocationProvider>();
-      await locationProvider.initialize();
-
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const MainNavigation()),
-        );
+      // Offer quick-PIN enrollment if not already set up on this device --
+      // same idea as biometric enrollment above, just a different unlock
+      // gesture (PIN instead of fingerprint/Face ID), so it's offered to
+      // everyone regardless of whether this device even has biometric
+      // hardware.
+      if (mounted && !_isPinEnabled) {
+        await _offerPinEnrollment();
       }
+
+      if (mounted) await _completeSuccessfulLogin();
     } else if (mounted) {
       // Not a staff account -- try the customer self-service portal before
       // giving up, so there's one login form rather than staff needing a
@@ -169,6 +183,50 @@ class _LoginScreenState extends State<LoginScreen> {
     return true;
   }
 
+  /// Shared post-login tail: everything that happens after a login call
+  /// (password, biometric, or PIN) succeeds. Pulled out of _handleLogin so
+  /// biometric and PIN quick-unlock drive the exact same navigation/provider
+  /// initialization instead of duplicating it.
+  Future<void> _completeSuccessfulLogin() async {
+    // Retry the offline master-data sync (items/customers/...) now that
+    // we have a fresh token -- if OfflineProvider's own sync at app
+    // launch ran before login (no token yet, or a stale one), it failed
+    // silently and never recorded a timestamp, so this re-attempt is the
+    // only thing that actually populates the cache for this session.
+    unawaited(context.read<OfflineProvider>().syncMasterData());
+
+    // Initialize location provider after successful login
+    final locationProvider = context.read<LocationProvider>();
+    await locationProvider.initialize();
+
+    if (mounted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const MainNavigation()),
+      );
+    }
+  }
+
+  /// Runs the real login using a username/password cached for quick unlock
+  /// (biometric or PIN) -- the same `AuthProvider.login()` call a typed
+  /// password uses, with its own online-first/offline-fallback behavior.
+  /// Returns whether the login succeeded.
+  Future<bool> _loginWithCachedCredentials(
+    Map<String, String?> credentials,
+  ) async {
+    final username = credentials['username'];
+    final password = credentials['password'];
+    if (username == null || password == null) return false;
+
+    final authProvider = context.read<AuthProvider>();
+    final success = await authProvider.login(username, password);
+
+    if (success && mounted) {
+      await _completeSuccessfulLogin();
+      return true;
+    }
+    return success;
+  }
+
   /// Handle biometric login
   Future<void> _loginWithBiometric() async {
     try {
@@ -191,10 +249,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       // 2. Get saved credentials
       final credentials = await _biometricService.getSavedCredentials();
-      final username = credentials['username'];
-      final password = credentials['password'];
-
-      if (username == null || password == null) {
+      if (credentials['username'] == null || credentials['password'] == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -208,23 +263,10 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       // 3. Login with saved credentials
-      final authProvider = context.read<AuthProvider>();
-      final success = await authProvider.login(username, password);
+      final success = await _loginWithCachedCredentials(credentials);
 
-      if (success && mounted) {
-        // See _handleLogin()'s matching call for why this is needed here too.
-        unawaited(context.read<OfflineProvider>().syncMasterData());
-
-        // Initialize location provider after successful login
-        final locationProvider = context.read<LocationProvider>();
-        await locationProvider.initialize();
-
-        if (mounted) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const MainNavigation()),
-          );
-        }
-      } else if (mounted) {
+      if (!success && mounted) {
+        final authProvider = context.read<AuthProvider>();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(authProvider.error ?? 'Login failed'),
@@ -238,6 +280,91 @@ class _LoginScreenState extends State<LoginScreen> {
           SnackBar(
             content: Text('Biometric login error: $e'),
             backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Handle PIN login -- called by [PinLoginScreen] once the entered PIN's
+  /// hash has already matched. Mirrors _loginWithBiometric's step 2-3
+  /// exactly, just with PIN-cached credentials instead of biometric-cached
+  /// ones.
+  Future<bool> _loginWithPin() async {
+    final credentials = await _pinService.getSavedCredentials();
+    return _loginWithCachedCredentials(credentials);
+  }
+
+  /// Push the PIN entry screen for quick login.
+  Future<void> _showPinLogin() async {
+    final username = _pinUsername ?? await _pinService.getUsername();
+    if (!mounted || username == null) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PinLoginScreen(
+          username: username,
+          pinService: _pinService,
+          onPinVerified: _loginWithPin,
+        ),
+      ),
+    );
+
+    // The PIN may have been disabled by a lockout while that screen was
+    // open, or the user may have come back to use the password fields --
+    // refresh so the "Ingia na PIN" button disappears if it's gone.
+    if (mounted) await _checkIfPinEnabled();
+  }
+
+  /// Offer quick-PIN setup after a successful full-credential login --
+  /// same tone/weight as _offerBiometricEnrollment, just a different
+  /// unlock gesture.
+  Future<void> _offerPinEnrollment() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Weka PIN ya Haraka?'),
+        content: const Text(
+          'Unaweza kuingia haraka ukitumia PIN ya tarakimu 4 badala ya '
+          'kuandika password yako kila mara. Itahifadhiwa kwa usalama '
+          'kwenye kifaa hiki.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Sivyo Sasa'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Weka PIN'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != true || !mounted) return;
+
+    final setupResult = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PinSetupScreen(
+          username: _usernameController.text.trim(),
+          password: _passwordController.text,
+          pinService: _pinService,
+        ),
+      ),
+    );
+
+    if (setupResult == true && mounted) {
+      await _checkIfPinEnabled();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('PIN ya haraka imewekwa kwa mafanikio'),
+            backgroundColor: AppColors.success,
           ),
         );
       }
@@ -317,6 +444,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: Stack(
           children: [
+            const Positioned.fill(child: FallingConfetti()),
             Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24.0),
@@ -324,25 +452,38 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     // App Logo
-                    Container(
-                      width: 120,
-                      height: 120,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkCard : Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
-                            blurRadius: 10,
-                            offset: const Offset(0, 5),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 120,
+                          height: 120,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: isDark ? AppColors.darkCard : Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
+                                blurRadius: 10,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: Image.asset(
-                        client?.logoUrl ?? 'logo.png',
-                        fit: BoxFit.contain,
-                      ),
+                          child: Image.asset(
+                            client?.logoUrl ?? 'logo.png',
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        Positioned(
+                          top: -26,
+                          left: 30,
+                          child: Transform.rotate(
+                            angle: -0.15,
+                            child: const ChristmasHat(size: 46),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 24),
 
@@ -590,9 +731,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ],
 
-                            // Biometric Login Button (if enabled)
-                            if (_isBiometricAvailable &&
-                                _isBiometricEnabled) ...[
+                            // Quick-login options (biometric and/or PIN)
+                            if ((_isBiometricAvailable &&
+                                    _isBiometricEnabled) ||
+                                _isPinEnabled) ...[
                               const SizedBox(height: 16),
                               const Row(
                                 children: [
@@ -613,6 +755,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                       child: Divider(color: Colors.white38)),
                                 ],
                               ),
+                            ],
+
+                            // Biometric Login Button (if enabled)
+                            if (_isBiometricAvailable &&
+                                _isBiometricEnabled) ...[
                               const SizedBox(height: 16),
                               OutlinedButton.icon(
                                 onPressed: _loginWithBiometric,
@@ -623,6 +770,33 @@ class _LoginScreenState extends State<LoginScreen> {
                                   size: 24,
                                 ),
                                 label: Text('Login with $_biometricType'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: isDark
+                                      ? AppColors.darkText
+                                      : Colors.white,
+                                  side: BorderSide(
+                                    color: isDark
+                                        ? AppColors.darkText.withOpacity(0.5)
+                                        : Colors.white.withOpacity(0.5),
+                                    width: 2,
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            // PIN Login Button (if a PIN is set up on this
+                            // device)
+                            if (_isPinEnabled) ...[
+                              const SizedBox(height: 16),
+                              OutlinedButton.icon(
+                                onPressed: _showPinLogin,
+                                icon: const Icon(Icons.dialpad, size: 24),
+                                label: const Text('Ingia na PIN'),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: isDark
                                       ? AppColors.darkText
