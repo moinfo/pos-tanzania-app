@@ -169,25 +169,28 @@ Password: kibahatz
 
 ## Building for Production
 
-### Android APK
+This app is a multi-flavor build (one Flutter codebase, several branded clients via
+Android product flavors / iOS schemes). **Every production build must pass both
+`--flavor <name>` and `--dart-define=FLAVOR=<name>`** — the flavor flag picks the
+native app ID/icon, the dart-define picks `ClientsConfig`'s branding/API config at
+runtime. Forgetting the dart-define doesn't break the `mopos` flavor specifically
+(its legacy fallback `PRODUCTION_CLIENT_ID` in `lib/config/clients_config.dart`
+happens to also be `'mopos'`), but it would silently misconfigure any other flavor,
+so don't type one-off `flutter build` commands by hand — use `build_client.sh`,
+which always keeps both flags in sync:
 
 ```bash
-flutter build apk --release
+./build_client.sh           # Mopos APK (default)
+./build_client.sh apk       # Mopos APK
+./build_client.sh aab       # Mopos App Bundle, for Google Play
+./build_client.sh ipa       # Mopos IPA, for the App Store (upload via Transporter)
 ```
 
-Output: `build/app/outputs/flutter-apk/app-release.apk`
-
-### Android App Bundle (for Google Play)
-
-```bash
-flutter build appbundle --release
-```
-
-### iOS
-
-```bash
-flutter build ios --release
-```
+This branch only ships the `mopos` flavor; the script builds that one. Output
+locations:
+- APK: `releases/Mopos_<date>.apk`
+- AAB: `build/app/outputs/bundle/moposRelease/app-mopos-release.aab`
+- IPA: `build/ios/ipa/*.ipa`
 
 ## Troubleshooting
 
