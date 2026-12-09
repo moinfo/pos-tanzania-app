@@ -5,7 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../utils/platform_rules.dart';
 import '../services/api_service.dart';
 import '../providers/theme_provider.dart';
+import '../providers/permission_provider.dart';
+import '../models/permission_model.dart';
 import '../utils/constants.dart';
+import 'business_settings_screen.dart';
 
 class SubscriptionScreen extends StatefulWidget {
   /// Current subscription info fetched from the dashboard (may be null).
@@ -138,11 +141,22 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Widget _buildContent(bool isDark) {
+    // Web's /my_subscription page combines plan info with admin-only
+    // business settings on one page -- mirror that entry point here so
+    // tenant admins (employees grant) find it where they expect it,
+    // even though the mobile screen itself lives at business_settings_screen.dart.
+    final isAdmin =
+        context.watch<PermissionProvider>().hasPermission(PermissionIds.employees);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (isAdmin) ...[
+            _buildBusinessSettingsLink(isDark),
+            const SizedBox(height: 16),
+          ],
           if (widget.currentSubscription != null) ...[
             _buildCurrentPlanCard(isDark),
             const SizedBox(height: 24),
@@ -190,6 +204,66 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           fontSize: 12,
           color: isDark ? AppColors.darkTextLight : AppColors.textLight,
           height: 1.4,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBusinessSettingsLink(bool isDark) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BusinessSettingsScreen()),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkCard : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? AppColors.darkDivider : AppColors.lightDivider,
+          ),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.brandPrimary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.admin_panel_settings_outlined,
+                  color: AppColors.brandPrimary, size: 24),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Business Settings',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? AppColors.darkText : AppColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Business info, approvals, optional modules, bank accounts',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? AppColors.darkTextLight : AppColors.textLight,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right,
+                color: isDark ? AppColors.darkTextLight : Colors.grey),
+          ],
         ),
       ),
     );

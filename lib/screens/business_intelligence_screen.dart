@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/bi_settings.dart';
+import '../models/permission_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/location_provider.dart';
+import '../providers/permission_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/offline_provider.dart';
@@ -39,6 +42,10 @@ class _BusinessIntelligenceScreenState
   Map<String, dynamic>? _slowMoving;
   Map<String, dynamic>? _stockSugg;
 
+  // Report thresholds -- tenant-wide, admin-editable (see _showSettingsSheet).
+  // Fetched once up front since _load() below needs them for its 4 calls.
+  BiSettings _settings = BiSettings.fallback;
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +72,10 @@ class _BusinessIntelligenceScreenState
         userLocationId: userLocationId,
       );
     }
+    final settingsResponse = await _api.getBiSettings();
+    if (mounted && settingsResponse.isSuccess && settingsResponse.data != null) {
+      _settings = settingsResponse.data!;
+    }
     await _load();
   }
 
@@ -72,7 +83,9 @@ class _BusinessIntelligenceScreenState
   // current date range + location -- a different filter combo is simply
   // "nothing cached yet" offline, never a stale result for the wrong filter.
   String _cacheKey(String section) =>
-      'bi_${section}_${_sd}_${_ed}_loc${mounted ? context.read<LocationProvider>().selectedLocation?.locationId ?? 'all' : 'all'}';
+      'bi_${section}_${_sd}_${_ed}_loc${mounted ? context.read<LocationProvider>().selectedLocation?.locationId ?? 'all' : 'all'}'
+      '_${_settings.topItemsCount}_${_settings.topItemsSort}_${_settings.periodComparisonCount}'
+      '_${_settings.slowMovingDays}_${_settings.slowMovingCount}_${_settings.stockSuggestionsCount}';
 
   Future<void> _load() async {
     setState(() {
@@ -106,19 +119,22 @@ class _BusinessIntelligenceScreenState
       _api.getBiTopItems(
           startDate: _sd,
           endDate: _ed,
-          sortBy: 'revenue',
-          limit: 15,
+          sortBy: _settings.topItemsSort,
+          limit: _settings.topItemsCount,
           locationId: selectedLocationId),
       _api.getBiPeriodComparison(
           startDate: _sd,
           endDate: _ed,
-          limit: 10,
+          limit: _settings.periodComparisonCount,
           locationId: selectedLocationId),
-      _api.getBiSlowMoving(days: 30, limit: 50, locationId: selectedLocationId),
+      _api.getBiSlowMoving(
+          days: _settings.slowMovingDays,
+          limit: _settings.slowMovingCount,
+          locationId: selectedLocationId),
       _api.getBiStockSuggestions(
           startDate: _sd,
           endDate: _ed,
-          limit: 50,
+          limit: _settings.stockSuggestionsCount,
           locationId: selectedLocationId),
     ]);
 
@@ -212,6 +228,23 @@ class _BusinessIntelligenceScreenState
     }
   }
 
+  Future<void> _showSettingsSheet() async {
+    final isDark = context.read<ThemeProvider>().isDarkMode;
+    final saved = await showModalBottomSheet<BiSettings>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _BiSettingsSheet(initial: _settings, api: _api),
+    );
+    if (saved != null && mounted) {
+      setState(() => _settings = saved);
+      _load();
+    }
+  }
+
   List<Map<String, dynamic>> _rows(Map<String, dynamic>? data) {
     final raw = data?['rows'];
     if (raw is List) return raw.cast<Map<String, dynamic>>();
@@ -229,11 +262,19 @@ class _BusinessIntelligenceScreenState
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<ThemeProvider>().isDarkMode;
+    final isAdmin =
+        context.watch<PermissionProvider>().hasPermission(PermissionIds.employees);
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : Colors.grey.shade100,
       appBar: AppBar(
         title: const Text('Business Intelligence'),
         actions: [
+          if (isAdmin)
+            IconButton(
+              icon: const Icon(Icons.tune_rounded),
+              tooltip: 'Report settings',
+              onPressed: _loading ? null : _showSettingsSheet,
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _loading ? null : _load,
@@ -731,4 +772,189 @@ class _Kpi {
   final IconData icon;
   final Color color;
   _Kpi(this.label, this.value, this.icon, this.color);
+}
+
+/// Admin-only sheet to edit the thresholds the 4 BI reports fall back to.
+/// Tenant-wide (stored in app_config server-side), so saving affects every
+/// BI viewer, not just this device.
+class _BiSettingsSheet extends StatefulWidget {
+  final BiSettings initial;
+  final ApiService api;
+
+  const _BiSettingsSheet({required this.initial, required this.api});
+
+  @override
+  State<_BiSettingsSheet> createState() => _BiSettingsSheetState();
+}
+
+class _BiSettingsSheetState extends State<_BiSettingsSheet> {
+  late final TextEditingController _topItemsCountCtrl;
+  late final TextEditingController _periodComparisonCountCtrl;
+  late final TextEditingController _slowMovingDaysCtrl;
+  late final TextEditingController _slowMovingCountCtrl;
+  late final TextEditingController _stockSuggestionsCountCtrl;
+  late String _topItemsSort;
+  bool _saving = false;
+
+  static const _sortOptions = ['revenue', 'quantity', 'profit', 'margin'];
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.initial;
+    _topItemsCountCtrl = TextEditingController(text: '${s.topItemsCount}');
+    _periodComparisonCountCtrl = TextEditingController(text: '${s.periodComparisonCount}');
+    _slowMovingDaysCtrl = TextEditingController(text: '${s.slowMovingDays}');
+    _slowMovingCountCtrl = TextEditingController(text: '${s.slowMovingCount}');
+    _stockSuggestionsCountCtrl = TextEditingController(text: '${s.stockSuggestionsCount}');
+    _topItemsSort = s.topItemsSort;
+  }
+
+  @override
+  void dispose() {
+    _topItemsCountCtrl.dispose();
+    _periodComparisonCountCtrl.dispose();
+    _slowMovingDaysCtrl.dispose();
+    _slowMovingCountCtrl.dispose();
+    _stockSuggestionsCountCtrl.dispose();
+    super.dispose();
+  }
+
+  int _parse(TextEditingController c, int fallback) => int.tryParse(c.text.trim()) ?? fallback;
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final settings = BiSettings(
+      topItemsCount: _parse(_topItemsCountCtrl, widget.initial.topItemsCount),
+      topItemsSort: _topItemsSort,
+      periodComparisonCount:
+          _parse(_periodComparisonCountCtrl, widget.initial.periodComparisonCount),
+      slowMovingDays: _parse(_slowMovingDaysCtrl, widget.initial.slowMovingDays),
+      slowMovingCount: _parse(_slowMovingCountCtrl, widget.initial.slowMovingCount),
+      stockSuggestionsCount:
+          _parse(_stockSuggestionsCountCtrl, widget.initial.stockSuggestionsCount),
+    );
+    final result = await widget.api.saveBiSettings(settings);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (result.isSuccess && result.data != null) {
+      Navigator.pop(context, result.data);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.message), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.watch<ThemeProvider>().isDarkMode;
+    final textColor = isDark ? AppColors.darkText : AppColors.text;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          20, 16, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkDivider : AppColors.lightDivider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Text('Report Settings',
+                style: TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.bold, color: textColor)),
+            const SizedBox(height: 4),
+            Text(
+              'Applies to every Business Intelligence viewer in this business.',
+              style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? AppColors.darkTextLight : AppColors.textLight),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: _numberField('Top items to show', _topItemsCountCtrl),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _topItemsSort,
+                    decoration: const InputDecoration(
+                      labelText: 'Sort by',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: _sortOptions
+                        .map((o) => DropdownMenuItem(
+                            value: o, child: Text(o[0].toUpperCase() + o.substring(1))))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _topItemsSort = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _numberField('Period comparison items', _periodComparisonCountCtrl),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(child: _numberField('Slow-moving: idle days', _slowMovingDaysCtrl)),
+                const SizedBox(width: 10),
+                Expanded(child: _numberField('Slow-moving: max items', _slowMovingCountCtrl)),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _numberField('Stock suggestions: max items', _stockSuggestionsCountCtrl),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Save Settings'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _numberField(String label, TextEditingController controller) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
+  }
 }

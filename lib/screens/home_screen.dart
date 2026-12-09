@@ -16,6 +16,7 @@ import '../utils/constants.dart';
 import '../utils/formatters.dart';
 import '../widgets/glassmorphic_card.dart';
 import 'subscription_screen.dart';
+import 'reorder_levels/reorder_dashboard_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -45,6 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
   double _profit = 0;
   double _cashProfit = 0;
   double _creditProfit = 0;
+  double _cashSubmitted = 0;
+  double _bankingAmount = 0;
+  double _reorderBuyCost = 0;
   double _totalUnpaid = 0;
   // Come & Save specific - sales breakdown
   double _cashSales = 0;
@@ -230,14 +234,25 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
+    // Stock Planner's estimated buy cost, for the "To Reorder" card --
+    // skipped entirely (not just hidden) when the user lacks the module
+    // permission, same reasoning as the hasContracts check above.
+    double reorderBuyCost = 0;
+    if (permissionProvider.hasModulePermission(PermissionIds.reorderLevels)) {
+      final reorderResponse = await _apiService.getReorderDashboard();
+      if (reorderResponse.isSuccess && reorderResponse.data != null) {
+        reorderBuyCost = reorderResponse.data!.estimatedBuyCost;
+      }
+    }
+
     final cacheKey =
         'home_dashboard_summary_${dateString}_loc${selectedLocationId ?? 'all'}';
     final connectivityProvider = context.read<ConnectivityProvider>();
     final offlineProvider = context.read<OfflineProvider>();
 
     if (!connectivityProvider.isOnline) {
-      final hadCache =
-          await _applySadaSummaryCache(offlineProvider, cacheKey, totalUnpaid);
+      final hadCache = await _applySadaSummaryCache(
+          offlineProvider, cacheKey, totalUnpaid, reorderBuyCost);
       if (!hadCache && mounted) {
         setState(() {
           _error = 'No internet connection. Connect to load the dashboard.';
@@ -264,13 +279,16 @@ class _HomeScreenState extends State<HomeScreen> {
         _profit = (summaryData['profit'] ?? 0).toDouble();
         _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
         _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
+        _cashSubmitted = (summaryData['cash_submitted'] ?? 0).toDouble();
+        _bankingAmount = (summaryData['banking_amount'] ?? 0).toDouble();
 
         _totalUnpaid = totalUnpaid;
+        _reorderBuyCost = reorderBuyCost;
         _isLoading = false;
       });
     } else {
-      final hadCache =
-          await _applySadaSummaryCache(offlineProvider, cacheKey, totalUnpaid);
+      final hadCache = await _applySadaSummaryCache(
+          offlineProvider, cacheKey, totalUnpaid, reorderBuyCost);
       if (!hadCache) {
         setState(() {
           _error = summaryResponse.message;
@@ -282,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Returns true if a cached snapshot existed and was applied.
   Future<bool> _applySadaSummaryCache(OfflineProvider offlineProvider,
-      String cacheKey, double totalUnpaid) async {
+      String cacheKey, double totalUnpaid, double reorderBuyCost) async {
     final cachedJson = await offlineProvider.getSnapshot(cacheKey);
     if (cachedJson == null) return false;
 
@@ -295,8 +313,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _profit = (summaryData['profit'] ?? 0).toDouble();
         _cashProfit = (summaryData['cash_profit'] ?? 0).toDouble();
         _creditProfit = (summaryData['credit_profit'] ?? 0).toDouble();
+        _cashSubmitted = (summaryData['cash_submitted'] ?? 0).toDouble();
+        _bankingAmount = (summaryData['banking_amount'] ?? 0).toDouble();
 
         _totalUnpaid = totalUnpaid;
+        _reorderBuyCost = reorderBuyCost;
         _isLoading = false;
       });
     }
@@ -816,10 +837,38 @@ class _HomeScreenState extends State<HomeScreen> {
                           ]),
                           const SizedBox(height: 12),
 
-                          // SADA: Show Profit & Gain/Loss in Row 2, then Bank Difference & Contract Unpaid
+                          // SADA: owner-requested card order -- Total Sales,
+                          // Expenses, Cash Submit, Banking, Profit, Credit
+                          // Profit, Gain/Loss, To Reorder.
                           if (ApiService.currentClient?.features.hasContracts ??
                               false) ...[
-                            // Row 2: Profit & Gain/Loss
+                            // Row 2: Cash Submitted & Banking Amount -- each
+                            // gated on its own cash_submit_* grant, same as
+                            // Row 1.
+                            _buildPermissionedRow([
+                              MapEntry(
+                                PermissionIds.cashSubmitCashSubmitted,
+                                _buildDashboardCard(
+                                  title: 'Cash Submit',
+                                  amount: _cashSubmitted,
+                                  icon: Icons.point_of_sale,
+                                  color: AppColors.success,
+                                  isDark: isDark,
+                                ),
+                              ),
+                              MapEntry(
+                                PermissionIds.cashSubmitBankingAmount,
+                                _buildDashboardCard(
+                                  title: 'Banking',
+                                  amount: _bankingAmount,
+                                  icon: Icons.account_balance,
+                                  color: AppColors.info,
+                                  isDark: isDark,
+                                ),
+                              ),
+                            ]),
+                            const SizedBox(height: 12),
+                            // Row 3: Profit & Credit Profit
                             _buildPermissionedRow([
                               MapEntry(
                                 PermissionIds.cashSubmitProfit,
@@ -831,6 +880,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                   isDark: isDark,
                                 ),
                               ),
+                              MapEntry(
+                                PermissionIds.cashSubmitDifference,
+                                _buildDashboardCard(
+                                  title: 'Credit Profit',
+                                  amount: _creditProfit,
+                                  icon: Icons.credit_card,
+                                  color: AppColors.info,
+                                  isDark: isDark,
+                                ),
+                              ),
+                            ]),
+                            const SizedBox(height: 12),
+                            // Row 4: Gain/Loss & To Reorder -- the latter uses
+                            // the Stock Planner module grant itself
+                            // (PermissionIds.reorderLevels), not a
+                            // cash_submit_* one, since its data comes from
+                            // getReorderDashboard() rather than the
+                            // cash-submit summary.
+                            _buildPermissionedRow([
                               MapEntry(
                                 PermissionIds.cashSubmitGainLoss,
                                 _buildDashboardCard(
@@ -846,34 +914,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                   colorAmount: true,
                                 ),
                               ),
-                            ]),
-                            const SizedBox(height: 12),
-                            // Row 3: Credit Profit & Contract Unpaid -- the
-                            // latter uses the Contracts module grant itself
-                            // (PermissionIds.contracts), not a cash_submit_*
-                            // one, since its data comes from getContracts()
-                            // rather than the cash-submit summary. This slot
-                            // used to show Bank Difference; repurposed to
-                            // Credit Profit per owner request.
-                            _buildPermissionedRow([
                               MapEntry(
-                                PermissionIds.cashSubmitDifference,
+                                PermissionIds.reorderLevels,
                                 _buildDashboardCard(
-                                  title: 'Credit Profit',
-                                  amount: _creditProfit,
-                                  icon: Icons.credit_card,
-                                  color: AppColors.info,
-                                  isDark: isDark,
-                                ),
-                              ),
-                              MapEntry(
-                                PermissionIds.contracts,
-                                _buildDashboardCard(
-                                  title: 'Contract Unpaid',
-                                  amount: _totalUnpaid,
-                                  icon: Icons.assignment_late,
+                                  title: 'To Reorder',
+                                  amount: _reorderBuyCost,
+                                  icon: Icons.shopping_cart_checkout,
                                   color: AppColors.warning,
                                   isDark: isDark,
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const ReorderDashboardScreen(),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ]),
@@ -952,12 +1007,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ],
 
-                        // Transactions Dashboard (Come & Save - only if user has transactions permission)
-                        // Shows regardless of location
-                        if (_transactionsDashboardData != null) ...[
-                          if (hasLocation) const SizedBox(height: 24),
-                          _buildTransactionsDashboard(isDark),
-                        ],
+                        // Transactions Dashboard (Come & Save) is hidden on
+                        // the Home screen per request -- data is still
+                        // fetched below but no longer rendered here.
                       ],
                     );
                   },
@@ -1203,8 +1255,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required Color color,
     required bool isDark,
     bool colorAmount = false,
+    VoidCallback? onTap,
   }) {
-    return GlassmorphicCard(
+    final card = GlassmorphicCard(
       isDark: isDark,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       child: Row(
@@ -1260,6 +1313,13 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+
+    if (onTap == null) return card;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: card,
     );
   }
 

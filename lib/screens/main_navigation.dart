@@ -10,6 +10,7 @@ import '../models/api_response.dart';
 import '../models/app_notification.dart';
 import '../widgets/permission_wrapper.dart';
 import '../widgets/offline_indicator.dart';
+import '../widgets/christmas_hat.dart';
 import '../utils/constants.dart';
 import 'home_screen.dart';
 import 'today_summary_screen.dart';
@@ -53,11 +54,13 @@ import 'transactions/wakala_theme.dart';
 import 'reports/reports_screen.dart';
 import 'business_intelligence_screen.dart';
 import 'stock_tracking/stock_tracking_screen.dart';
+import 'reorder_levels/reorder_dashboard_screen.dart';
 import 'stock_tracking/physical_stock_screen.dart';
 import 'positions/positions_screen.dart';
 import 'seller_report_screen.dart';
 import 'login_screen.dart';
 import 'settings_screen.dart';
+import 'business_settings_screen.dart';
 import 'linked_accounts_screen.dart';
 import 'nfc_cards_screen.dart';
 import 'nfc_confirmations_screen.dart';
@@ -89,13 +92,8 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> with TickerProviderStateMixin, WidgetsBindingObserver {
+class _MainNavigationState extends State<MainNavigation> with WidgetsBindingObserver {
   late int _selectedIndex;
-  late AnimationController _rotationController;
-  late Animation<double> _rotationAnimation;
-  double _currentRotationOffset = 0.0; // Offset to rotate items (in item units)
-  int _totalNavItems = 0; // Will be set on first build to trigger sync
-  bool _initialPositionSet = false; // Track if initial position has been set
 
   // Item change requests waiting for this user to approve. Drives the menu
   // badge; 0 means "nothing waiting" AND "not an approver" — both should
@@ -129,18 +127,17 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   /// Unread notifications, shown on the bell in the app bar.
   int _unreadNotifications = 0;
 
+  // Drawer menu/submenu search -- filters the hand-authored drawer tree at
+  // render time (see _filterDrawerItems) rather than duplicating every
+  // entry into a separate searchable list.
+  final TextEditingController _drawerSearchController = TextEditingController();
+  String _drawerSearchQuery = '';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _selectedIndex = widget.initialIndex;
-    _rotationController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-    _rotationAnimation = Tween<double>(begin: 0.0, end: 0.0).animate(
-      CurvedAnimation(parent: _rotationController, curve: Curves.easeInOut),
-    );
     _checkAuthStatus();
     // Providers are not readable during initState.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -156,8 +153,124 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _rotationController.dispose();
+    _drawerSearchController.dispose();
     super.dispose();
+  }
+
+  // ─── Drawer search ───────────────────────────────────────────────────────
+
+  Widget _buildDrawerSearchField(bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: TextField(
+        controller: _drawerSearchController,
+        onChanged: (v) => setState(() => _drawerSearchQuery = v.trim().toLowerCase()),
+        decoration: InputDecoration(
+          hintText: 'Search menu',
+          prefixIcon: const Icon(Icons.search, size: 20),
+          suffixIcon: _drawerSearchQuery.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  onPressed: () {
+                    _drawerSearchController.clear();
+                    setState(() => _drawerSearchQuery = '');
+                  },
+                ),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          filled: true,
+          fillColor: isDark ? AppColors.darkBackground : Colors.grey[100],
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// True if [widget]'s own declared title/subtitle/children -- walked
+  /// without a BuildContext, straight off each widget's public constructor
+  /// fields -- contain [query] (already lower-cased). Lets drawer search
+  /// filter the existing hand-authored PermissionWrapper/ListTile/
+  /// ExpansionTile tree without rewriting it into a separate data model.
+  bool _widgetMatchesSearch(Widget widget, String query) {
+    if (widget is Text) {
+      return (widget.data ?? '').toLowerCase().contains(query);
+    }
+    if (widget is ListTile) {
+      if (widget.title != null && _widgetMatchesSearch(widget.title!, query)) {
+        return true;
+      }
+      if (widget.subtitle != null && _widgetMatchesSearch(widget.subtitle!, query)) {
+        return true;
+      }
+      return false;
+    }
+    if (widget is ExpansionTile) {
+      if (_widgetMatchesSearch(widget.title, query)) return true;
+      return widget.children.any((c) => _widgetMatchesSearch(c, query));
+    }
+    if (widget is PermissionWrapper) {
+      return _widgetMatchesSearch(widget.child, query);
+    }
+    if (widget is Row) return widget.children.any((c) => _widgetMatchesSearch(c, query));
+    if (widget is Column) return widget.children.any((c) => _widgetMatchesSearch(c, query));
+    if (widget is Padding) {
+      return widget.child != null && _widgetMatchesSearch(widget.child!, query);
+    }
+    if (widget is Container) {
+      return widget.child != null && _widgetMatchesSearch(widget.child!, query);
+    }
+    if (widget is Center) {
+      return widget.child != null && _widgetMatchesSearch(widget.child!, query);
+    }
+    return false;
+  }
+
+  /// Rebuilds [widget] for search display: an [ExpansionTile] that matched
+  /// only through a child is force-expanded (fresh key so `initiallyExpanded`
+  /// re-applies) and narrowed to just its matching children; anything else
+  /// is returned unchanged.
+  Widget _rebuildForSearch(Widget widget, String query) {
+    if (widget is PermissionWrapper) {
+      return PermissionWrapper(
+        permissionId: widget.permissionId,
+        moduleId: widget.moduleId,
+        anyPermissions: widget.anyPermissions,
+        allPermissions: widget.allPermissions,
+        fallback: widget.fallback,
+        showFallbackForNoPermission: widget.showFallbackForNoPermission,
+        child: _rebuildForSearch(widget.child, query),
+      );
+    }
+    if (widget is ExpansionTile) {
+      final ownMatches = _widgetMatchesSearch(widget.title, query);
+      final children = ownMatches
+          ? widget.children
+          : widget.children.where((c) => _widgetMatchesSearch(c, query)).toList();
+      return ExpansionTile(
+        key: ValueKey('drawer-search-${widget.title.hashCode}-$query'),
+        leading: widget.leading,
+        title: widget.title,
+        childrenPadding: widget.childrenPadding,
+        initiallyExpanded: true,
+        children: children,
+      );
+    }
+    return widget;
+  }
+
+  /// Filters the drawer's existing item list down to entries matching
+  /// [query] (menu or submenu title), auto-expanding any group whose match
+  /// is inside it. Returns [items] unchanged when [query] is empty.
+  List<Widget> _filterDrawerItems(String query, List<Widget> items) {
+    if (query.isEmpty) return items;
+    return items
+        .where((w) => w is! Divider && _widgetMatchesSearch(w, query))
+        .map((w) => _rebuildForSearch(w, query))
+        .toList();
   }
 
   @override
@@ -490,9 +603,11 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
   // Screen configuration with permissions
   // IMPORTANT: All screens MUST have permission checks based on ospos_permissions table
   // Built dynamically to support client-specific screens
-  // - SADA: Home, Sales, Expenses, Summary, Contracts, Reports (or Transactions if no stock location)
-  // - Leruma: Home, Sales, Expenses, Summary, Seller, Reports
-  // - Come & Save: Home, Sales, Expenses, Summary, Reports (or Transactions if no stock location)
+  // - SADA: Home, Sales, Expenses, Summary (or Transactions if no stock location)
+  //   -- Contracts, Shops and Reports live in the drawer only, not as tabs
+  // - Leruma: Home, Sales, Expenses, Summary, Seller -- Reports lives in the drawer
+  // - Come & Save: Home, Sales, Expenses, Summary (or Transactions if no stock location)
+  //   -- Reports lives in the drawer
   // - Lodge-only tenant: LodgeShell alone (see _isLodgeOnlyTenant) -- the
   //   module becomes this tenant's whole app (its own bottom nav: Board,
   //   Bookings, Calendar, Rooms, More) rather than a drawer add-on.
@@ -538,8 +653,6 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
     }
 
     final isLeruma = ApiService.currentClient?.id == 'leruma';
-    final hasContracts = ApiService.currentClient?.features.hasContracts ?? false;
-    final hasShops = ApiService.currentClient?.features.hasShops ?? false;
     final hasDiscountRequests = ApiService.currentClient?.features.hasDiscountRequests ?? false;
 
     // Check if user has a stock location assigned
@@ -572,13 +685,28 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
         'label': 'Expenses',
         'permission': PermissionIds.expenses, // module: expenses
       },
-      {
-        'screen': TodaySummaryScreen(key: ValueKey('summary_$userId')),
-        'icon': Icons.summarize,
-        'label': 'Summary',
-        'permission': PermissionIds.cashSubmit, // module: cash_submit
-      },
     ];
+
+    // Cash Submit - hidden for Leruma (they use their own Seller flow).
+    // Label shortened to "Cash" so it doesn't clip in the bottom nav.
+    if (!isLeruma) {
+      configs.add({
+        'screen': CashSubmitScreen(key: ValueKey('cash_submit_$userId')),
+        'icon': Icons.attach_money,
+        'label': 'Cash',
+        'permission': PermissionIds.cashSubmit, // module: cash_submit
+      });
+    }
+
+    // Banking - hidden for clients using Financial Banking instead (Leruma)
+    if (!(ApiService.currentClient?.features.hasFinancialBanking ?? false)) {
+      configs.add({
+        'screen': BankingListScreen(key: ValueKey('banking_$userId')),
+        'icon': Icons.account_balance,
+        'label': 'Banking',
+        'permission': PermissionIds.cashSubmitBanking,
+      });
+    }
 
     // Add Transactions screen if user has NO stock location but has transactions permission
     // Available for both SADA and Come & Save clients
@@ -602,63 +730,36 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
       });
     }
 
-    // Add Contracts for clients with contracts feature (SADA)
-    if (hasContracts) {
-      configs.add({
-        'screen': ContractsScreen(key: ValueKey('contracts_$userId')),
-        'icon': Icons.assignment,
-        'label': 'Contracts',
-        'permission': PermissionIds.contracts, // module: contracts
-      });
-    }
-
-    // Add Shops for SADA client (shop registration with GPS)
-    if (hasShops) {
-      configs.add({
-        'screen': ShopsScreen(key: ValueKey('shops_$userId')),
-        'icon': Icons.store,
-        'label': 'Shops',
-        'permission': PermissionIds.customersShops, // customers_shops permission
-      });
-    }
-
-    // Reports is available to all clients
+    // Summary - kept last in the bottom nav per request.
     configs.add({
-      'screen': ReportsScreen(key: ValueKey('reports_$userId')),
-      'icon': Icons.assessment,
-      'label': 'Reports',
-      'permission': PermissionIds.reports, // module: reports
+      'screen': TodaySummaryScreen(key: ValueKey('summary_$userId')),
+      'icon': Icons.summarize,
+      'label': 'Summary',
+      'permission': PermissionIds.cashSubmit, // module: cash_submit
     });
+
+    // Contracts, Shops and Reports moved out of the bottom nav into the
+    // drawer only (too many tabs made labels clip on smaller phones) --
+    // see the drawer's "Contracts", "Shops" and "Reports" entries below.
 
     return configs;
   }
 
   void _onItemTapped(int index) {
-    // Calculate rotation offset to bring selected item to center
-    // Center index is (totalItems - 1) / 2
-    // Offset = centerIndex - selectedIndex (how much to shift)
-    final centerIndex = (_totalNavItems - 1) / 2.0;
-    final newOffset = centerIndex - index;
-
-    _animateRotationTo(newOffset);
-
     setState(() {
       _selectedIndex = index;
     });
   }
 
-  void _animateRotationTo(double targetOffset) {
-    _rotationAnimation = Tween<double>(
-      begin: _currentRotationOffset,
-      end: targetOffset,
-    ).animate(CurvedAnimation(
-      parent: _rotationController,
-      curve: Curves.easeInOut,
-    ));
-
-    _rotationController.forward(from: 0).then((_) {
-      _currentRotationOffset = targetOffset;
-    });
+  /// Switch to a bottom-nav tab by label, looked up in the already
+  /// permission-filtered availableScreens list -- _selectedIndex indexes
+  /// into that filtered list, not the raw _buildScreenConfigs() order, so a
+  /// hardcoded index would drift whenever an earlier tab is filtered out.
+  void _goToTab(List<Map<String, dynamic>> availableScreens, String label) {
+    final index = availableScreens.indexWhere((config) => config['label'] == label);
+    if (index != -1) {
+      _onItemTapped(index);
+    }
   }
 
   /// Build flat AppBar
@@ -715,11 +816,24 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                     if (ApiService.currentClient?.logoUrl != null)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: Image.asset(
-                          ApiService.currentClient!.logoUrl!,
-                          height: 32,
-                          width: 32,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Image.asset(
+                              ApiService.currentClient!.logoUrl!,
+                              height: 32,
+                              width: 32,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                            Positioned(
+                              top: -9,
+                              left: 7,
+                              child: Transform.rotate(
+                                angle: -0.15,
+                                child: const ChristmasHat(size: 19),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     Text(
@@ -1202,6 +1316,214 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
           padding: EdgeInsets.zero,
           children: [
             _buildDrawerHeader(user, isDark, permissionProvider),
+            _buildDrawerSearchField(isDark),
+            ..._filterDrawerItems(_drawerSearchQuery, [
+            // Quick access to the bottom-nav tabs -- same screens, same
+            // permission gating as _buildScreenConfigs, reached here without
+            // leaving the drawer open on a different tab first. Looked up by
+            // label in availableScreens (not a hardcoded index) since
+            // per-user permission filtering can shift raw positions, e.g. a
+            // user without Sales would otherwise land on Expenses instead.
+            PermissionWrapper(
+              permissionId: PermissionIds.home,
+              child: ListTile(
+                leading: Icon(Icons.home, color: AppColors.brandPrimary),
+                title: const Text('Home'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Home');
+                },
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.sales,
+              child: ListTile(
+                leading: Icon(Icons.shopping_cart, color: AppColors.brandPrimary),
+                title: const Text('Sales'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Sales');
+                },
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.expenses,
+              child: ListTile(
+                leading: Icon(Icons.receipt_long, color: AppColors.brandPrimary),
+                title: const Text('Expenses'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Expenses');
+                },
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.cashSubmit,
+              child: ListTile(
+                leading: Icon(Icons.summarize, color: AppColors.brandPrimary),
+                title: const Text('Summary'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Summary');
+                },
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.cashSubmit,
+              child: ListTile(
+                leading: Icon(Icons.attach_money, color: AppColors.brandPrimary),
+                title: const Text('Cash Submit'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Cash Submit');
+                },
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.cashSubmitBanking,
+              child: ListTile(
+                leading: Icon(Icons.account_balance, color: AppColors.brandPrimary),
+                title: const Text('Banking'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _goToTab(availableScreens, 'Banking');
+                },
+              ),
+            ),
+            const Divider(),
+            // Standalone modules (own screen, no bottom tab) -- kept together
+            // up here rather than buried lower in the module list.
+            PermissionWrapper(
+              permissionId: PermissionIds.bi,
+              child: ListTile(
+                leading: Icon(Icons.analytics_rounded, color: AppColors.brandPrimary),
+                title: const Text('Business Intelligence'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const BusinessIntelligenceScreen()),
+                  );
+                },
+              ),
+            ),
+            // Contracts - a menu with its own submenus, like Customers below.
+            PermissionWrapper(
+              anyPermissions: const [
+                PermissionIds.contracts,
+                PermissionIds.contractsPayments,
+                PermissionIds.contractsServices,
+                PermissionIds.contractsPaymentsApprove,
+                PermissionIds.contractsInspections,
+                PermissionIds.contractsMessages,
+              ],
+              child: ExpansionTile(
+                leading: Icon(Icons.assignment, color: AppColors.brandPrimary),
+                title: const Text('Contracts'),
+                childrenPadding: const EdgeInsets.only(left: 16),
+                children: [
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contracts,
+                    child: ListTile(
+                      leading: Icon(Icons.dashboard_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contracts'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractsScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contractsPayments,
+                    child: ListTile(
+                      leading: Icon(Icons.payments_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contract Payments'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractPaymentsScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contractsServices,
+                    child: ListTile(
+                      leading: Icon(Icons.build_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contract Services'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractServicesScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contractsPaymentsApprove,
+                    child: ListTile(
+                      leading: Icon(Icons.fact_check_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contract Payment Requests'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractPaymentRequestsScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contractsInspections,
+                    child: ListTile(
+                      leading: Icon(Icons.search_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contract Inspections'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractInspectionsScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.contractsMessages,
+                    child: ListTile(
+                      leading: Icon(Icons.sms_outlined, color: AppColors.brandPrimary),
+                      title: const Text('Contract Messages'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ContractMessagesScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            PermissionWrapper(
+              permissionId: PermissionIds.reports,
+              child: ListTile(
+                leading: Icon(Icons.assessment, color: AppColors.brandPrimary),
+                title: const Text('Reports'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ReportsScreen()),
+                  );
+                },
+              ),
+            ),
+            const Divider(),
             // 1. Customers Menu — hide the whole group when the user has none
             // of its child permissions (the ExpansionTile itself isn't gated).
             PermissionWrapper(
@@ -1733,39 +2055,8 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                 ],
               ),
             ),
-            // 5. Cash Submit - requires cash_submit module permission (hidden for Leruma)
-            if (ApiService.currentClient?.id != 'leruma')
-              PermissionWrapper(
-                permissionId: PermissionIds.cashSubmit,
-                child: ListTile(
-                  leading: Icon(Icons.attach_money, color: AppColors.brandPrimary),
-                  title: const Text('Cash Submit'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const CashSubmitScreen()),
-                    );
-                  },
-                ),
-              ),
-            // 6. Banking - requires cash_submit_banking permission
-            // Hidden for leruma clients (they use Financial Banking instead)
-            if (!(ApiService.currentClient?.features.hasFinancialBanking ?? false))
-              PermissionWrapper(
-                permissionId: PermissionIds.cashSubmitBanking,
-                child: ListTile(
-                  leading: Icon(Icons.account_balance, color: AppColors.brandPrimary),
-                  title: const Text('Banking'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const BankingListScreen()),
-                    );
-                  },
-                ),
-              ),
+            // Cash Submit and Banking are now bottom-nav tabs -- see the
+            // quick-access entries near the top of this drawer.
             // 6.5 Financial Banking - Leruma only (uses 'banking' permission from web)
             if (ApiService.currentClient?.features.hasFinancialBanking ?? false)
               PermissionWrapper(
@@ -1942,6 +2233,21 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                   Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const PhysicalStockScreen()),
+                  );
+                },
+              ),
+            ),
+            // Stock Planner - requires reorder_levels module permission
+            PermissionWrapper(
+              permissionId: PermissionIds.reorderLevels,
+              child: ListTile(
+                leading: Icon(Icons.shopping_cart_checkout, color: AppColors.brandPrimary),
+                title: const Text('Stock Planner'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ReorderDashboardScreen()),
                   );
                 },
               ),
@@ -2145,154 +2451,61 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                 },
               ),
             ),
-            if (permissionProvider.hasPermission(PermissionIds.lipaNamba) ||
-                permissionProvider.hasPermission(PermissionIds.lipaNambaFees))
-              _drawerGroupLabel('Lipa Namba'),
+            // Lipa Namba - its own module, shown as one menu with submenus
+            // (Tills / Transactions / Fee Tiers) instead of flat siblings.
             PermissionWrapper(
-              permissionId: PermissionIds.lipaNamba,
-              child: ListTile(
+              anyPermissions: const [
+                PermissionIds.lipaNamba,
+                PermissionIds.lipaNambaFees,
+              ],
+              child: ExpansionTile(
                 leading: const WakalaIconTile(icon: Icons.sim_card, size: 34),
-                title: const Text('Lipa Namba Tills'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const LipaNambaScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.lipaNamba,
-              child: ListTile(
-                leading: const WakalaIconTile(icon: Icons.receipt_long_outlined, size: 34),
-                title: const Text('Lipa Namba Transactions'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const LipaNambaTransactionsScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.lipaNambaFees,
-              child: ListTile(
-                leading: const WakalaIconTile(icon: Icons.percent, size: 34),
-                title: const Text('Lipa Namba Fee Tiers'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const LipaNambaFeesScreen()),
-                  );
-                },
-              ),
-            ),
-            // Business Intelligence - requires 'bi' permission (same as web /bi)
-            PermissionWrapper(
-              permissionId: PermissionIds.bi,
-              child: ListTile(
-                leading: Icon(Icons.analytics_rounded, color: AppColors.brandPrimary),
-                title: const Text('Business Intelligence'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const BusinessIntelligenceScreen()),
-                  );
-                },
-              ),
-            ),
-            // Contracts - requires contracts permission
-            PermissionWrapper(
-              permissionId: PermissionIds.contracts,
-              child: ListTile(
-                leading: Icon(Icons.assignment, color: AppColors.brandPrimary),
-                title: const Text('Contracts'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractsScreen()),
-                  );
-                },
-              ),
-            ),
-            // The rest of the Contracts module (same destinations
-            // ContractsShell gives a contracts-only tenant as bottom tabs,
-            // see contracts/contracts_shell.dart) -- a full-package tenant
-            // reaches them here instead, one tap each, rather than nesting
-            // a whole second bottom nav inside this one's "Contracts" tab.
-            PermissionWrapper(
-              permissionId: PermissionIds.contractsPayments,
-              child: ListTile(
-                leading: Icon(Icons.payments_outlined, color: AppColors.brandPrimary),
-                title: const Text('Contract Payments'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractPaymentsScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.contractsServices,
-              child: ListTile(
-                leading: Icon(Icons.build_outlined, color: AppColors.brandPrimary),
-                title: const Text('Contract Services'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractServicesScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.contractsPaymentsApprove,
-              child: ListTile(
-                leading: Icon(Icons.fact_check_outlined, color: AppColors.brandPrimary),
-                title: const Text('Contract Payment Requests'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractPaymentRequestsScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.contractsInspections,
-              child: ListTile(
-                leading: Icon(Icons.search_outlined, color: AppColors.brandPrimary),
-                title: const Text('Contract Inspections'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractInspectionsScreen()),
-                  );
-                },
-              ),
-            ),
-            PermissionWrapper(
-              permissionId: PermissionIds.contractsMessages,
-              child: ListTile(
-                leading: Icon(Icons.sms_outlined, color: AppColors.brandPrimary),
-                title: const Text('Contract Messages'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ContractMessagesScreen()),
-                  );
-                },
+                title: const Text('Lipa Namba'),
+                childrenPadding: const EdgeInsets.only(left: 16),
+                children: [
+                  PermissionWrapper(
+                    permissionId: PermissionIds.lipaNamba,
+                    child: ListTile(
+                      leading: const WakalaIconTile(icon: Icons.sim_card, size: 34),
+                      title: const Text('Lipa Namba Tills'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LipaNambaScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.lipaNamba,
+                    child: ListTile(
+                      leading: const WakalaIconTile(icon: Icons.receipt_long_outlined, size: 34),
+                      title: const Text('Lipa Namba Transactions'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LipaNambaTransactionsScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                  PermissionWrapper(
+                    permissionId: PermissionIds.lipaNambaFees,
+                    child: ListTile(
+                      leading: const WakalaIconTile(icon: Icons.percent, size: 34),
+                      title: const Text('Lipa Namba Fee Tiers'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LipaNambaFeesScreen()),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
             const Divider(),
@@ -2313,6 +2526,24 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                   );
                 },
               ),
+            PermissionWrapper(
+              permissionId: PermissionIds.employees,
+              child: ListTile(
+                leading: Icon(Icons.admin_panel_settings_outlined,
+                    color: AppColors.brandPrimary),
+                title: const Text('Business Settings'),
+                subtitle: const Text('Admin only',
+                    style: TextStyle(fontSize: 11)),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const BusinessSettingsScreen()),
+                  );
+                },
+              ),
+            ),
             ListTile(
               leading: Icon(Icons.settings, color: AppColors.brandPrimary),
               title: const Text('Settings'),
@@ -2357,6 +2588,7 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
                 }
               },
             ),
+            ]),
           ],
         ),
       ),
@@ -2364,285 +2596,34 @@ class _MainNavigationState extends State<MainNavigation> with TickerProviderStat
           ? availableScreens[_selectedIndex]['screen'] as Widget
           : const Center(child: Text('No access to any screens')),
       bottomNavigationBar: availableScreens.length > 1
-          ? MediaQuery(
-              data: MediaQuery.of(context).removePadding(removeBottom: true),
-              child: _buildCurvedBottomNav(availableScreens, isDark),
-            )
+          ? _buildBottomNav(availableScreens, isDark)
           : null,
     );
   }
 
-  /// Build curved bottom navigation with notch for FAB
-  Widget _buildCurvedBottomNav(List<Map<String, dynamic>> screens, bool isDark) {
-    // Separate screens into left and right sides (excluding Sales which is the FAB)
-    // Left: Home, Summary  |  Center: Sales FAB  |  Right: Seller, Reports
-    final leftItems = <Map<String, dynamic>>[];
-    final rightItems = <Map<String, dynamic>>[];
-    int salesIndex = -1;
-
-    // Define which items go on the left side
-    const leftLabels = {'Home', 'Summary', 'Expenses'};
-
-    for (int i = 0; i < screens.length; i++) {
-      final label = screens[i]['label'] as String;
-      if (label == 'Sales') {
-        salesIndex = i;
-      } else if (leftLabels.contains(label)) {
-        leftItems.add({...screens[i], 'originalIndex': i});
-      } else {
-        rightItems.add({...screens[i], 'originalIndex': i});
-      }
-    }
-
-    // If no Sales screen, fall back to standard navigation
-    if (salesIndex == -1) {
-      return BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: _onItemTapped,
-        selectedItemColor: AppColors.brandPrimary,
-        unselectedItemColor: AppColors.textLight,
-        type: BottomNavigationBarType.fixed,
-        selectedFontSize: 12,
-        unselectedFontSize: 11,
-        items: screens.map((config) {
-          return BottomNavigationBarItem(
-            icon: Icon(config['icon'] as IconData),
-            label: config['label'] as String,
-          );
-        }).toList(),
-      );
-    }
-
-    // Update total nav items count and sync initial rotation offset
-    final itemCount = screens.length;
-    _totalNavItems = itemCount;
-
-    // Set initial position on first build
-    if (!_initialPositionSet && itemCount > 0) {
-      _initialPositionSet = true;
-      final centerIndex = (_totalNavItems - 1) / 2.0;
-      _currentRotationOffset = centerIndex - _selectedIndex;
-    }
-
-    return AnimatedBuilder(
-      animation: _rotationController,
-      builder: (context, child) {
-        // Use animation value when animating, otherwise use current offset
-        final rotationOffset = _rotationController.isAnimating
-            ? _rotationAnimation.value
-            : _currentRotationOffset;
-
-        return SizedBox(
-          height: 80,
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            clipBehavior: Clip.none,
-            children: [
-              // Custom curved background - ALWAYS at center (0.5)
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: CustomPaint(
-                  size: const Size(double.infinity, 80),
-                  painter: _CurvedNavPainter(
-                    color: isDark ? AppColors.darkCard : Colors.white,
-                    borderColor: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
-                    curvePosition: 0.5, // Always center
-                  ),
-                ),
-              ),
-              // Navigation items - all visible, circular reorder so selected is at center
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                height: 60,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final screenWidth = constraints.maxWidth;
-                    final itemWidth = screenWidth / screens.length;
-                    final itemCount = screens.length;
-
-                    // Build items with animated positions (circular reorder)
-                    return Stack(
-                      children: screens.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final item = entry.value;
-
-                        // Calculate which visual slot this item should be in
-                        // offset tells us how much to shift each item's display position
-                        double displayPosition = index + rotationOffset;
-
-                        // Wrap around to keep all items in valid slots (0 to itemCount-1)
-                        while (displayPosition < 0) displayPosition += itemCount;
-                        while (displayPosition >= itemCount) displayPosition -= itemCount;
-
-                        final xPos = displayPosition * itemWidth;
-
-                        return Positioned(
-                          left: xPos,
-                          top: 0,
-                          bottom: 0,
-                          width: itemWidth,
-                          child: _buildNavItem(
-                            item['icon'] as IconData,
-                            item['label'] as String,
-                            index,
-                            isDark,
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+  // Standard Material bottom nav -- a previous curved/rotating-carousel
+  // design (raised center icon via Transform.translate inside a custom
+  // painter notch) was unreliable to tap on some devices (reported on
+  // Samsung phones). Plain BottomNavigationBar gives every item a
+  // predictable, full-height Material tap target on every device.
+  Widget _buildBottomNav(List<Map<String, dynamic>> screens, bool isDark) {
+    return BottomNavigationBar(
+      currentIndex: _selectedIndex,
+      onTap: _onItemTapped,
+      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+      selectedItemColor: AppColors.brandPrimary,
+      unselectedItemColor: AppColors.textLight,
+      type: BottomNavigationBarType.fixed,
+      selectedFontSize: 12,
+      unselectedFontSize: 11,
+      items: screens.map((config) {
+        return BottomNavigationBarItem(
+          icon: Icon(config['icon'] as IconData),
+          label: config['label'] as String,
         );
-      },
+      }).toList(),
     );
   }
 
-  Widget _buildNavItem(IconData icon, String label, int index, bool isDark) {
-    final isSelected = _selectedIndex == index;
-    return InkWell(
-      onTap: () => _onItemTapped(index),
-      child: Center(
-        child: isSelected
-            // Selected: larger icon only, no label, moved up into curve
-            ? Transform.translate(
-                offset: const Offset(0, -8),
-                child: Icon(
-                  icon,
-                  color: AppColors.brandPrimary,
-                  size: 38,
-
-                ),
-              )
-            // Unselected: smaller icon with label
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    color: AppColors.textLight,
-                    size: 22,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.textLight,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-}
-
-// Custom painter for curved navigation bar with animated notch position
-class _CurvedNavPainter extends CustomPainter {
-  final Color color;
-  final Color borderColor;
-  final double curvePosition; // 0.0 = left edge, 1.0 = right edge
-
-  _CurvedNavPainter({
-    required this.color,
-    required this.borderColor,
-    this.curvePosition = 0.5,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    final path = Path();
-    // Calculate curve center based on position
-    // curvePosition is already the exact ratio (0.0 to 1.0) of where the item center is
-    final curveX = size.width * curvePosition;
-    const curveRadius = 35.0;
-    const curveDepth = 20.0;
-
-    // Start from bottom left
-    path.moveTo(0, size.height);
-    // Line to top left
-    path.lineTo(0, curveDepth);
-    // Line to before curve
-    path.lineTo(curveX - curveRadius - 10, curveDepth);
-    // Curve down and around the selected item
-    path.quadraticBezierTo(
-      curveX - curveRadius,
-      curveDepth,
-      curveX - curveRadius + 5,
-      curveDepth + 15,
-    );
-    path.arcToPoint(
-      Offset(curveX + curveRadius - 5, curveDepth + 15),
-      radius: const Radius.circular(30),
-      clockwise: false,
-    );
-    path.quadraticBezierTo(
-      curveX + curveRadius,
-      curveDepth,
-      curveX + curveRadius + 10,
-      curveDepth,
-    );
-    // Line to top right
-    path.lineTo(size.width, curveDepth);
-    // Line to bottom right
-    path.lineTo(size.width, size.height);
-    // Close path
-    path.close();
-
-    // Draw fill
-    canvas.drawPath(path, paint);
-
-    // Draw border along the top edge only
-    final borderPath = Path();
-    borderPath.moveTo(0, curveDepth);
-    borderPath.lineTo(curveX - curveRadius - 10, curveDepth);
-    borderPath.quadraticBezierTo(
-      curveX - curveRadius,
-      curveDepth,
-      curveX - curveRadius + 5,
-      curveDepth + 15,
-    );
-    borderPath.arcToPoint(
-      Offset(curveX + curveRadius - 5, curveDepth + 15),
-      radius: const Radius.circular(30),
-      clockwise: false,
-    );
-    borderPath.quadraticBezierTo(
-      curveX + curveRadius,
-      curveDepth,
-      curveX + curveRadius + 10,
-      curveDepth,
-    );
-    borderPath.lineTo(size.width, curveDepth);
-
-    canvas.drawPath(borderPath, borderPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CurvedNavPainter oldDelegate) {
-    return oldDelegate.curvePosition != curvePosition ||
-           oldDelegate.color != color ||
-           oldDelegate.borderColor != borderColor;
-  }
 }
 
