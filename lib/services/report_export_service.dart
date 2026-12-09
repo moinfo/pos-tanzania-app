@@ -168,6 +168,26 @@ class ReportExportService {
     await Printing.sharePdf(bytes: bytes, filename: '${_slug(title)}.pdf');
   }
 
+  /// Opens the device's print dialog directly, instead of the share sheet.
+  static Future<void> printPdf({
+    required String title,
+    String? subtitle,
+    required List<ReportColumn> columns,
+    required List<Map<String, dynamic>> rows,
+    Map<String, dynamic>? totals,
+  }) async {
+    await Printing.layoutPdf(
+      onLayout: (format) => generatePdf(
+        title: title,
+        subtitle: subtitle,
+        columns: columns,
+        rows: rows,
+        totals: totals,
+      ),
+      name: _slug(title),
+    );
+  }
+
   // ---------------------------------------------------------------------
   // Excel
   // ---------------------------------------------------------------------

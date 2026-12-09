@@ -628,6 +628,11 @@ class PermissionIds {
   static const String itemsPhysicalStock = 'items_physical_stock';
   static const String itemsPhysicalStockReport = 'items_physical_stock_report';
 
+  // Stock Planner (mirrors web /reorder_levels): module gates every endpoint,
+  // the grant gates only POST settings/apply.
+  static const String reorderLevels = 'reorder_levels';
+  static const String reorderLevelsEdit = 'items_hierarchy_reorder_level';
+
   // Giftcards sub-permissions
   static const String giftcardsAdd = 'giftcards_add';
   static const String giftcardsDelete = 'giftcards_delete';

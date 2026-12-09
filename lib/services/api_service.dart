@@ -14,6 +14,8 @@ import '../models/financial_banking.dart';
 import '../models/profit_submit.dart';
 import '../models/contract.dart';
 import '../models/contract_settings.dart';
+import '../models/bi_settings.dart';
+import '../models/business_settings.dart';
 import '../models/contract_extras.dart';
 import '../models/discount_request.dart';
 import '../models/item_approval.dart';
@@ -56,6 +58,7 @@ import '../models/customer_card.dart';
 import '../models/nfc_wallet.dart';
 import '../models/shop.dart';
 import '../models/lipa_namba.dart';
+import '../models/reorder_level.dart';
 import '../config/clients_config.dart';
 
 class ApiService {
@@ -1087,6 +1090,34 @@ class ApiService {
     return _getBiReport('stock_suggestions', params);
   }
 
+  /// BI: current report thresholds (tenant-wide, admin-editable).
+  Future<ApiResponse<BiSettings>> getBiSettings() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrlSync/reports/bi/settings'), headers: await _getHeaders())
+          .timeout(const Duration(seconds: 30));
+      return _handleResponse<BiSettings>(response, (data) => BiSettings.fromJson(data));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// BI: save report thresholds. Admin-only on the backend (employees grant).
+  Future<ApiResponse<BiSettings>> saveBiSettings(BiSettings settings) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrlSync/reports/bi/settings/save'),
+            headers: await _getHeaders(),
+            body: jsonEncode(settings.toJson()),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _handleResponse<BiSettings>(response, (data) => BiSettings.fromJson(data));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
   /// Get user permissions
   Future<Map<String, dynamic>> getUserPermissions() async {
     try {
@@ -1879,6 +1910,136 @@ class ApiService {
       );
       return _handleResponse<ContractSettings>(
           response, (data) => ContractSettings.fromJson(data));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  /// Admin-only business settings (business info, approval toggles, optional
+  /// modules, contract deposit bank accounts) -- mobile equivalent of web's
+  /// My Subscription page. Requires PermissionIds.employees on both ends.
+  Future<ApiResponse<BusinessSettings>> getBusinessSettings() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/business-settings'),
+        headers: await _getHeaders(),
+      );
+      return _handleResponse<BusinessSettings>(
+          response, (data) => BusinessSettings.fromJson(data));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<BusinessSettings>> saveBusinessSettings(
+      BusinessInfo businessInfo, ApprovalSettings approvals) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/save'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          'business_info': businessInfo.toJson(),
+          'approvals': approvals.toJson(),
+        }),
+      );
+      return _handleResponse<BusinessSettings>(
+          response, (data) => BusinessSettings.fromJson(data));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<List<OptionalModule>>> toggleOptionalModule(
+      String moduleId, bool enable) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/toggle-module/$moduleId'),
+        headers: await _getHeaders(),
+        body: json.encode({'enable': enable}),
+      );
+      return _handleResponse<List<OptionalModule>>(
+        response,
+        (data) => (data['optional_modules'] as List<dynamic>)
+            .map((m) => OptionalModule.fromJson(m as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<LimitApproval>> toggleCreditApproval(
+      bool enable, double limit) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/toggle-credit-approval'),
+        headers: await _getHeaders(),
+        body: json.encode({'enable': enable, 'limit': limit}),
+      );
+      return _handleResponse<LimitApproval>(
+          response,
+          (data) => LimitApproval.fromJson(
+              data['credit_approval'] as Map<String, dynamic>));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<LimitApproval>> toggleDebtApproval(
+      bool enable, double limit) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/toggle-debt-approval'),
+        headers: await _getHeaders(),
+        body: json.encode({'enable': enable, 'limit': limit}),
+      );
+      return _handleResponse<LimitApproval>(
+          response,
+          (data) => LimitApproval.fromJson(
+              data['debt_approval'] as Map<String, dynamic>));
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<List<BusinessBankAccount>>> addBusinessBankAccount(
+      String bankName, String accountName, String accountNumber) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/bank-accounts'),
+        headers: await _getHeaders(),
+        body: json.encode({
+          'bank_name': bankName,
+          'account_name': accountName,
+          'account_number': accountNumber,
+        }),
+      );
+      return _handleResponse<List<BusinessBankAccount>>(
+        response,
+        (data) => (data['bank_accounts'] as List<dynamic>)
+            .map((a) =>
+                BusinessBankAccount.fromJson(a as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<List<BusinessBankAccount>>> deactivateBusinessBankAccount(
+      int id) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/business-settings/bank-accounts/$id/deactivate'),
+        headers: await _getHeaders(),
+      );
+      return _handleResponse<List<BusinessBankAccount>>(
+        response,
+        (data) => (data['bank_accounts'] as List<dynamic>)
+            .map((a) =>
+                BusinessBankAccount.fromJson(a as Map<String, dynamic>))
+            .toList(),
+      );
     } catch (e) {
       return ApiResponse.error(message: 'Connection error: $e');
     }
@@ -3514,6 +3675,144 @@ class ApiService {
       return _handleResponse<ReceivingDetails>(
         response,
         (data) => ReceivingDetails.fromJson(data),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Stock Planner (reorder levels) -- see STOCK_PLANNER_API.md
+  // ---------------------------------------------------------------------
+
+  Future<ApiResponse<ReorderDashboard>> getReorderDashboard() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/reorder_levels/dashboard'),
+        headers: await _getHeaders(),
+      );
+      return _handleResponse<ReorderDashboard>(
+        response,
+        (data) => ReorderDashboard.fromJson(data as Map<String, dynamic>),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<ReorderListResponse>> getReorderList({
+    String? filter,
+    String? search,
+    String sort = 'days',
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    try {
+      final queryParams = <String, String>{
+        'sort': sort,
+        'limit': limit.toString(),
+        'offset': offset.toString(),
+      };
+      if (filter != null && filter.isNotEmpty) queryParams['filter'] = filter;
+      if (search != null && search.isNotEmpty) queryParams['search'] = search;
+
+      final uri = Uri.parse('$baseUrlSync/reorder_levels')
+          .replace(queryParameters: queryParams);
+      final response = await http.get(uri, headers: await _getHeaders());
+
+      return _handleResponse<ReorderListResponse>(
+        response,
+        (data) => ReorderListResponse.fromJson(data as Map<String, dynamic>),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<BuyingListResponse>> getReorderBuyingList() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/reorder_levels/buying_list'),
+        headers: await _getHeaders(),
+      );
+      return _handleResponse<BuyingListResponse>(
+        response,
+        (data) => BuyingListResponse.fromJson(data as Map<String, dynamic>),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<ReorderSettings>> getReorderSettings() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrlSync/reorder_levels/settings'),
+        headers: await _getHeaders(),
+      );
+      return _handleResponse<ReorderSettings>(
+        response,
+        (data) => ReorderSettings.fromJson(data as Map<String, dynamic>),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<ReorderSettings>> postReorderSettings(
+      ReorderSettings settings) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/reorder_levels/settings'),
+        headers: await _getHeaders(),
+        body: json.encode(settings.toJson()),
+      );
+      return _handleResponse<ReorderSettings>(
+        response,
+        (data) => ReorderSettings.fromJson(data as Map<String, dynamic>),
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<Map<String, dynamic>>> postReorderApply({
+    List<int>? ids,
+    bool all = false,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrlSync/reorder_levels/apply'),
+        headers: await _getHeaders(),
+        body: json.encode(all ? {'all': true} : {'ids': ids ?? []}),
+      );
+      return _handleResponse<Map<String, dynamic>>(
+        response,
+        (data) => data as Map<String, dynamic>,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
+  Future<ApiResponse<List<ReorderHistoryEntry>>> getReorderHistory({
+    int limit = 100,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrlSync/reorder_levels/history')
+          .replace(queryParameters: {'limit': limit.toString()});
+      final response = await http.get(uri, headers: await _getHeaders());
+
+      return _handleResponse<List<ReorderHistoryEntry>>(
+        response,
+        (data) {
+          final historyData = data as Map<String, dynamic>;
+          final history = historyData['history'] as List;
+          return history
+              .map((json) =>
+                  ReorderHistoryEntry.fromJson(json as Map<String, dynamic>))
+              .toList();
+        },
       );
     } catch (e) {
       return ApiResponse.error(message: 'Connection error: $e');
