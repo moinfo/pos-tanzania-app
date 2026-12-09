@@ -11,6 +11,7 @@ import '../models/app_notification.dart';
 import '../widgets/permission_wrapper.dart';
 import '../widgets/offline_indicator.dart';
 import '../widgets/christmas_hat.dart';
+import '../widgets/app_update_reminder.dart';
 import '../utils/constants.dart';
 import 'home_screen.dart';
 import 'today_summary_screen.dart';
@@ -147,6 +148,7 @@ class _MainNavigationState extends State<MainNavigation> with WidgetsBindingObse
       _refreshPendingDebtPaymentApprovals();
       _refreshPendingReceivingApprovals();
       _refreshNotificationCount();
+      AppUpdateReminder.checkAndShow(context);
     });
   }
 

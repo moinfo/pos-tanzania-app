@@ -438,6 +438,27 @@ class ApiService {
     }
   }
 
+  /// Latest published version + "what's new" message, for the update-
+  /// reminder dialog. Public (no auth) so it can also be checked from the
+  /// login screen, not just once the user is already signed in.
+  Future<ApiResponse<Map<String, dynamic>>> getAppVersionInfo() async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrlSync/app/version'),
+            headers: await _getHeaders(includeAuth: false),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      return _handleResponse<Map<String, dynamic>>(
+        response,
+        (data) => data,
+      );
+    } catch (e) {
+      return ApiResponse.error(message: 'Connection error: $e');
+    }
+  }
+
   /// Fetch subscription plans publicly (no auth) — for the registration screen.
   Future<ApiResponse<List<Map<String, dynamic>>>> getPublicPlans() async {
     try {
