@@ -193,13 +193,13 @@ class _ZReportsScreenState extends State<ZReportsScreen> {
                             children: [
                               const SizedBox(height: 4),
                               Text(
-                                'A: ${report.a}',
+                                'Turnover: ${Formatters.formatCurrency(report.turnover)}',
                                 style: TextStyle(
                                   color: isDark ? AppColors.darkTextLight : AppColors.textLight,
                                 ),
                               ),
                               Text(
-                                'C: ${report.c}',
+                                'Tax: ${Formatters.formatCurrency(report.tax)}',
                                 style: TextStyle(
                                   color: isDark ? AppColors.darkTextLight : AppColors.textLight,
                                 ),
@@ -278,8 +278,12 @@ class _CreateZReportDialog extends StatefulWidget {
 
 class _CreateZReportDialogState extends State<_CreateZReportDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _aController = TextEditingController();
-  final _cController = TextEditingController();
+  final _turnoverController = TextEditingController();
+  final _netController = TextEditingController();
+  final _taxController = TextEditingController();
+  final _turnoverExSrController = TextEditingController();
+  final _totalController = TextEditingController();
+  final _totalChargesController = TextEditingController();
   final ApiService _apiService = ApiService();
 
   DateTime _selectedDate = DateTime.now();
@@ -288,8 +292,12 @@ class _CreateZReportDialogState extends State<_CreateZReportDialog> {
 
   @override
   void dispose() {
-    _aController.dispose();
-    _cController.dispose();
+    _turnoverController.dispose();
+    _netController.dispose();
+    _taxController.dispose();
+    _turnoverExSrController.dispose();
+    _totalController.dispose();
+    _totalChargesController.dispose();
     super.dispose();
   }
 
@@ -398,8 +406,12 @@ class _CreateZReportDialogState extends State<_CreateZReportDialog> {
       final picFile = 'data:$mimeType;base64,$base64String';
 
       final result = await _apiService.createZReport(
-        a: _aController.text.trim(),
-        c: _cController.text.trim(),
+        turnover: double.parse(_turnoverController.text.trim()),
+        net: double.parse(_netController.text.trim()),
+        tax: double.parse(_taxController.text.trim()),
+        turnoverExSr: double.parse(_turnoverExSrController.text.trim()),
+        total: double.parse(_totalController.text.trim()),
+        totalCharges: double.parse(_totalChargesController.text.trim()),
         date: Formatters.formatDateForApi(_selectedDate),
         picFile: picFile,
       );
@@ -447,23 +459,17 @@ class _CreateZReportDialogState extends State<_CreateZReportDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextFormField(
-                controller: _aController,
-                decoration: const InputDecoration(
-                  labelText: 'Value A',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => v?.isEmpty == true ? 'Required' : null,
-              ),
+              _numberField(_turnoverController, 'Turnover'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _cController,
-                decoration: const InputDecoration(
-                  labelText: 'Value C',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => v?.isEmpty == true ? 'Required' : null,
-              ),
+              _numberField(_netController, 'Net'),
+              const SizedBox(height: 16),
+              _numberField(_taxController, 'Tax'),
+              const SizedBox(height: 16),
+              _numberField(_turnoverExSrController, 'Turnover (Excl. SR)'),
+              const SizedBox(height: 16),
+              _numberField(_totalController, 'Total'),
+              const SizedBox(height: 16),
+              _numberField(_totalChargesController, 'Total Charges'),
               const SizedBox(height: 16),
               ListTile(
                 title: const Text('Date'),
@@ -511,6 +517,22 @@ class _CreateZReportDialogState extends State<_CreateZReportDialog> {
               : const Text('Create'),
         ),
       ],
+    );
+  }
+
+  Widget _numberField(TextEditingController controller, String label) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      validator: (v) {
+        if (v == null || v.trim().isEmpty) return 'Required';
+        if (double.tryParse(v.trim()) == null) return 'Enter a number';
+        return null;
+      },
     );
   }
 }
