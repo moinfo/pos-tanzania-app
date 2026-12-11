@@ -36,6 +36,8 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/dist/
+/installer_output/
 
 # Symbolication related
 app.*.symbols

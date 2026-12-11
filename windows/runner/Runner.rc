@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "co.tz.sada" "\0"
-            VALUE "FileDescription", "pos_tanzania_mobile" "\0"
+            VALUE "CompanyName", "co.tz.mopos" "\0"
+            VALUE "FileDescription", "Mopos" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pos_tanzania_mobile" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2025 co.tz.sada. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2025 co.tz.mopos. All rights reserved." "\0"
             VALUE "OriginalFilename", "pos_tanzania_mobile.exe" "\0"
-            VALUE "ProductName", "pos_tanzania_mobile" "\0"
+            VALUE "ProductName", "Mopos" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

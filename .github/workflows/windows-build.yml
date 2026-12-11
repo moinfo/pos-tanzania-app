@@ -37,10 +37,21 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build windows --dart-define=FLAVOR=mopos --debug
+      - run: flutter build windows --dart-define=FLAVOR=mopos --release
+
+      - name: Build installer (Inno Setup)
+        # windows-latest ships Inno Setup preinstalled but not always on PATH,
+        # so call it by its known install location rather than bare `ISCC.exe`.
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer\mopos_installer.iss'
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mopos-windows-debug
-          path: build/windows/x64/runner/Debug/
+          name: mopos-windows-installer
+          path: installer_output/Mopos-Setup.exe
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mopos-windows-release-raw
+          path: build/windows/x64/runner/Release/
           retention-days: 14
