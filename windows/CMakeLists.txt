@@ -32,6 +32,13 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# local_auth_windows 1.0.11's generated C++/WinRT code still includes
+# <experimental/coroutine>, which the MSVC toolchain on windows-latest now
+# treats as a hard error (STL1011) instead of a warning. Suppress it for all
+# targets, including plugins pulled in below, rather than pin an older
+# windows-latest image or bump local_auth to a newer major version.
+add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by

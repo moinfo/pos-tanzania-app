@@ -10,5 +10,9 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>68JDX7SMHN.co.tz.mopos.pos</string>
+	</array>
 </dict>
 </plist>
