@@ -57,7 +57,10 @@ class PushService {
   /// Called once from main() BEFORE the first frame, because a notification
   /// that launched the app has to be readable at startup.
   Future<void> initialise({PushTapHandler? onTap}) async {
-    if (!_enabled || _initialised) return;
+    // No Firebase config has been added for the desktop targets yet, so
+    // Firebase.initializeApp() would throw core/not-initialized there.
+    final isDesktop = Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+    if (!_enabled || _initialised || isDesktop) return;
 
     _onTap = onTap;
 

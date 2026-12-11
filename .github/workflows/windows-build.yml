@@ -1,0 +1,46 @@
+name: Windows build (Mopos)
+
+# Flutter only builds the windows/ CMake target on a Windows host, so this
+# runs the real build on windows-latest instead of relying on the macOS dev
+# machine, which can only resolve dependencies, not compile the native
+# plugins (sqflite_common_ffi, win32, etc).
+on:
+  workflow_dispatch:
+  push:
+    branches: [mopos]
+    paths:
+      - 'lib/**'
+      - 'windows/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/windows-build.yml'
+  pull_request:
+    branches: [mopos]
+    paths:
+      - 'lib/**'
+      - 'windows/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter config --enable-windows-desktop
+
+      - run: flutter pub get
+
+      - run: flutter build windows --dart-define=FLAVOR=mopos --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mopos-windows-debug
+          path: build/windows/x64/runner/Debug/
+          retention-days: 14

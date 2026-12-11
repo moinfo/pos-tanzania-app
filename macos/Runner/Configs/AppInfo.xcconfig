@@ -5,10 +5,12 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = pos_tanzania_mobile
+// This branch only ships the Mopos flavor (see build_client.sh), so this is
+// hardcoded rather than flavor-switched the way the Android/iOS targets are.
+PRODUCT_NAME = Mopos
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = co.tz.sada.posTanzaniaMobile
+PRODUCT_BUNDLE_IDENTIFIER = co.tz.mopos.pos
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2025 co.tz.sada. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2025 co.tz.mopos. All rights reserved.

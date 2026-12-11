@@ -1,4 +1,6 @@
+import 'dart:io' show Platform;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:path/path.dart';
 import 'package:flutter/foundation.dart';
 
@@ -12,7 +14,15 @@ class DatabaseService {
   static const int _databaseVersion = 8;
 
   // Private constructor for singleton
-  DatabaseService._();
+  DatabaseService._() {
+    // sqflite only ships Android/iOS/macOS native backends; Windows and
+    // Linux need the FFI (sqlite3-backed) factory instead, or every
+    // openDatabase/getDatabasesPath call throws MissingPluginException.
+    if (Platform.isWindows || Platform.isLinux) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+  }
 
   /// Get singleton instance
   static DatabaseService get instance {

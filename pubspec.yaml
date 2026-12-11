@@ -76,6 +76,10 @@ dependencies:
   sqflite: ^2.3.0
   path: ^1.8.3
 
+  # sqflite has no native Windows/Linux backend; DatabaseService swaps in
+  # this FFI factory on those platforms (see database_service.dart)
+  sqflite_common_ffi: ^2.3.0
+
   # Network connectivity monitoring (>=6.0.0 ships the iOS privacy manifest
   # Apple requires; v6 returns List<ConnectivityResult> — handled in
   # connectivity_provider.dart)
@@ -101,9 +105,6 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^3.0.0
   flutter_launcher_icons: ^0.13.1
-
-  # In-memory sqflite backend for testing DatabaseService off-device
-  sqflite_common_ffi: ^2.3.0
 
 flutter:
   uses-material-design: true
