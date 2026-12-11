@@ -34,6 +34,10 @@ class PinService {
   // failing every read.
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: true),
+    // The default Data Protection Keychain requires a real Apple Developer
+    // Team-signed build (see macos/Runner/*.entitlements); this desktop
+    // build isn't, so it falls back to the legacy keychain instead.
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
   );
 
   static const String _keyPinEnabled = 'pin_login_enabled';

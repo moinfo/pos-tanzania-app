@@ -10,6 +10,9 @@ class BiometricService {
   // storage (post-restore Keystore mismatch) instead of failing every read.
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: true),
+    // See pin_service.dart: no Apple Developer Team signing on this desktop
+    // build, so the Data Protection Keychain default isn't usable.
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
   );
 
   // Storage keys for biometric data

@@ -3,16 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.app-sandbox</key>
-	<true/>
-	<key>com.apple.security.network.client</key>
-	<true/>
-	<key>keychain-access-groups</key>
-	<array>
-		<!-- Hardcoded rather than $(AppIdentifierPrefix): the Xcode project has
-		     no DEVELOPMENT_TEAM set (CODE_SIGN_IDENTITY is "-"), so that
-		     variable wouldn't resolve. 68JDX7SMHN is the Apple Development
-		     team ID actually used to sign the build (see codesign -dv). -->
-		<string>68JDX7SMHN.co.tz.mopos.pos</string>
-	</array>
+	<false/>
 </dict>
 </plist>

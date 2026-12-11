@@ -68,6 +68,9 @@ class ApiService {
   // back to the login screen instead of being stuck on a crash screen.
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: true),
+    // See pin_service.dart: no Apple Developer Team signing on this desktop
+    // build, so the Data Protection Keychain default isn't usable.
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
   );
   // Static so every ApiService instance shares one cached token — providers
   // hold long-lived instances, and a per-instance cache would keep serving a

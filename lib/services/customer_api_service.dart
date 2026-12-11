@@ -17,7 +17,11 @@ import 'api_service.dart';
 /// customer_phone) so a staff session and a customer session can coexist
 /// on the same device without either clobbering the other.
 class CustomerApiService {
-  static const _storage = FlutterSecureStorage();
+  // See pin_service.dart: no Apple Developer Team signing on this desktop
+  // build, so the Data Protection Keychain default isn't usable.
+  static const _storage = FlutterSecureStorage(
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
+  );
   static const _tokenKey = 'customer_auth_token';
   static const _tenantCodeKey = 'customer_tenant_code';
   static const _tenantNameKey = 'customer_tenant_name';
