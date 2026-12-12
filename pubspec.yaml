@@ -80,6 +80,14 @@ dependencies:
   # this FFI factory on those platforms (see database_service.dart)
   sqflite_common_ffi: ^2.3.0
 
+  # sqflite_common_ffi needs an actual sqlite3 native library to open against.
+  # macOS/Linux have one preinstalled system-wide; Windows does not, so
+  # without this, openDatabase() throws "Failed to load dynamic library
+  # sqlite3.dll" on first launch and the splash screen never navigates past
+  # its spinner. This bundles the right binary for every platform and the
+  # sqlite3 package picks it up automatically, no code change needed.
+  sqlite3_flutter_libs: ^0.5.24
+
   # Network connectivity monitoring (>=6.0.0 ships the iOS privacy manifest
   # Apple requires; v6 returns List<ConnectivityResult> — handled in
   # connectivity_provider.dart)
